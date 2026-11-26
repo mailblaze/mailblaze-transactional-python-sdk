@@ -1,0 +1,909 @@
+{
+ "_comment": "Accept/reject table for email addresses (as the recipient), header values (as the subject) and attachment filenames. 'value' is what is sent; 'error' is the ValidationError message.",
+ "emails": [
+  {
+   "input": "jane@example.com",
+   "ok": true,
+   "value": "jane@example.com"
+  },
+  {
+   "input": "Jane.Doe+tag@example.co.uk",
+   "ok": true,
+   "value": "Jane.Doe+tag@example.co.uk"
+  },
+  {
+   "input": "a@b.co",
+   "ok": true,
+   "value": "a@b.co"
+  },
+  {
+   "input": "user_name-1@sub.domain.example",
+   "ok": true,
+   "value": "user_name-1@sub.domain.example"
+  },
+  {
+   "input": "x@xn--exmple-cua.example",
+   "ok": true,
+   "value": "x@xn--exmple-cua.example"
+  },
+  {
+   "input": "jane@ex\u00e4mple.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "j\u00e4ne@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "\u7528\u6237@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "\"jane\"@example.com",
+   "ok": true,
+   "value": "\"jane\"@example.com"
+  },
+  {
+   "input": "\"jane doe\"@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "\"a,b\"@example.com",
+   "ok": false,
+   "error": "Recipient email must not contain commas, semicolons, or angle brackets"
+  },
+  {
+   "input": "\"a;b\"@example.com",
+   "ok": false,
+   "error": "Recipient email must not contain commas, semicolons, or angle brackets"
+  },
+  {
+   "input": "\"a<b>\"@example.com",
+   "ok": false,
+   "error": "Recipient email must not contain commas, semicolons, or angle brackets"
+  },
+  {
+   "input": "\"a\\\"b\"@example.com",
+   "ok": true,
+   "value": "\"a\\\"b\"@example.com"
+  },
+  {
+   "input": "\"a\\\\b\"@example.com",
+   "ok": true,
+   "value": "\"a\\\\b\"@example.com"
+  },
+  {
+   "input": "a,b@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "a;b@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "<jane@example.com>",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "Jane <jane@example.com>",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@example",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@localhost",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane..doe@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": ".jane@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane.@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@.example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@example..com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@-example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@example-.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@exa_mple.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@example.c",
+   "ok": true,
+   "value": "jane@example.c"
+  },
+  {
+   "input": "jane@example.123",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@123.example",
+   "ok": true,
+   "value": "jane@123.example"
+  },
+  {
+   "input": "jane@[127.0.0.1]",
+   "ok": true,
+   "value": "jane@[127.0.0.1]"
+  },
+  {
+   "input": "jane@[192.168.0.1]",
+   "ok": true,
+   "value": "jane@[192.168.0.1]"
+  },
+  {
+   "input": "jane@[IPv6:2001:db8::1]",
+   "ok": true,
+   "value": "jane@[IPv6:2001:db8::1]"
+  },
+  {
+   "input": "jane@[IPv6:::1]",
+   "ok": true,
+   "value": "jane@[IPv6:::1]"
+  },
+  {
+   "input": "jane@[300.1.1.1]",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@127.0.0.1",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane doe@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@exa mple.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": " jane@example.com",
+   "ok": true,
+   "value": "jane@example.com"
+  },
+  {
+   "input": "jane@example.com ",
+   "ok": true,
+   "value": "jane@example.com"
+  },
+  {
+   "input": " jane@example.com ",
+   "ok": true,
+   "value": "jane@example.com"
+  },
+  {
+   "input": "JANE@EXAMPLE.COM",
+   "ok": true,
+   "value": "JANE@EXAMPLE.COM"
+  },
+  {
+   "input": "jane@EXAMPLE.com",
+   "ok": true,
+   "value": "jane@EXAMPLE.com"
+  },
+  {
+   "input": "jane@xn--80ak6aa92e.com",
+   "ok": true,
+   "value": "jane@xn--80ak6aa92e.com"
+  },
+  {
+   "input": "jane@example.xn--p1ai",
+   "ok": true,
+   "value": "jane@example.xn--p1ai"
+  },
+  {
+   "input": "!#$%&'*+-/=?^_`{|}~@example.com",
+   "ok": true,
+   "value": "!#$%&'*+-/=?^_`{|}~@example.com"
+  },
+  {
+   "input": "jane(comment)@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@example.com(comment)",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+   "ok": true,
+   "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com"
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+   "ok": true,
+   "value": "jane@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com"
+  },
+  {
+   "input": "jane@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "a@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@exam\u200bple.com",
+   "ok": false,
+   "error": "Recipient email must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "ja\u202ene@example.com",
+   "ok": false,
+   "error": "Recipient email must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "jane@example.com\u00a0",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "\u00a0jane@example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane\t@example.com",
+   "ok": false,
+   "error": "Recipient email must not contain control characters"
+  },
+  {
+   "input": "jane@example.com\r\nBcc: x@example.com",
+   "ok": false,
+   "error": "Recipient email must not contain line breaks"
+  },
+  {
+   "input": "jane\u0000@example.com",
+   "ok": false,
+   "error": "Recipient email must not contain control characters"
+  },
+  {
+   "input": "jane\u007f@example.com",
+   "ok": false,
+   "error": "Recipient email must not contain control characters"
+  },
+  {
+   "input": "jane@example.com.",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "jane@sub.example.com.",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "1@example.com",
+   "ok": true,
+   "value": "1@example.com"
+  },
+  {
+   "input": "jane@1example.com",
+   "ok": true,
+   "value": "jane@1example.com"
+  },
+  {
+   "input": "jane@e.x",
+   "ok": true,
+   "value": "jane@e.x"
+  },
+  {
+   "input": "\"\" @example.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "\"\"@example.com",
+   "ok": true,
+   "value": "\"\"@example.com"
+  },
+  {
+   "input": "\"\\ \"@example.com",
+   "ok": true,
+   "value": "\"\\ \"@example.com"
+  },
+  {
+   "input": "jane@example.museum",
+   "ok": true,
+   "value": "jane@example.museum"
+  },
+  {
+   "input": "jane@example.co-uk",
+   "ok": true,
+   "value": "jane@example.co-uk"
+  },
+  {
+   "input": "jane@xn--example.com",
+   "ok": true,
+   "value": "jane@xn--example.com"
+  },
+  {
+   "input": "jane@xn--.com",
+   "ok": false,
+   "error": "Recipient email must be a valid email address"
+  },
+  {
+   "input": "a.b.c@d.e.f.gh",
+   "ok": true,
+   "value": "a.b.c@d.e.f.gh"
+  },
+  {
+   "input": "-jane@example.com",
+   "ok": true,
+   "value": "-jane@example.com"
+  },
+  {
+   "input": "jane-@example.com",
+   "ok": true,
+   "value": "jane-@example.com"
+  },
+  {
+   "input": "jane@[IPv6:2001:db8:0:0:0:0:0:1]",
+   "ok": true,
+   "value": "jane@[IPv6:2001:db8:0:0:0:0:0:1]"
+  },
+  {
+   "input": "jane@[IPv6:2001:db8::]",
+   "ok": true,
+   "value": "jane@[IPv6:2001:db8::]"
+  },
+  {
+   "input": "jane@[ipv6:2001:db8::1]",
+   "ok": true,
+   "value": "jane@[ipv6:2001:db8::1]"
+  },
+  {
+   "input": "",
+   "ok": false,
+   "error": "Recipient email must not be empty"
+  }
+ ],
+ "headers": [
+  {
+   "input": "Hello",
+   "ok": true,
+   "value": "Hello"
+  },
+  {
+   "input": "  Hello  ",
+   "ok": true,
+   "value": "Hello"
+  },
+  {
+   "input": "   ",
+   "ok": false,
+   "error": "Subject must not be empty"
+  },
+  {
+   "input": "",
+   "ok": false,
+   "error": "Subject must not be empty"
+  },
+  {
+   "input": "Hi\r\nBcc: x@example.com",
+   "ok": false,
+   "error": "Subject must not contain line breaks"
+  },
+  {
+   "input": "Hi\nthere",
+   "ok": false,
+   "error": "Subject must not contain line breaks"
+  },
+  {
+   "input": "Hi\rthere",
+   "ok": false,
+   "error": "Subject must not contain line breaks"
+  },
+  {
+   "input": "Hi\u0085there",
+   "ok": false,
+   "error": "Subject must not contain line breaks"
+  },
+  {
+   "input": "Hi\u2028there",
+   "ok": false,
+   "error": "Subject must not contain line breaks"
+  },
+  {
+   "input": "Hi\u2029there",
+   "ok": false,
+   "error": "Subject must not contain line breaks"
+  },
+  {
+   "input": "Hi\tthere",
+   "ok": false,
+   "error": "Subject must not contain control characters"
+  },
+  {
+   "input": "Hi\u0000there",
+   "ok": false,
+   "error": "Subject must not contain control characters"
+  },
+  {
+   "input": "Hi\u007fthere",
+   "ok": false,
+   "error": "Subject must not contain control characters"
+  },
+  {
+   "input": "Hi\u001bthere",
+   "ok": false,
+   "error": "Subject must not contain control characters"
+  },
+  {
+   "input": "Hi\u009fthere",
+   "ok": false,
+   "error": "Subject must not contain control characters"
+  },
+  {
+   "input": "Hi\u0080there",
+   "ok": false,
+   "error": "Subject must not contain control characters"
+  },
+  {
+   "input": "Hi\u000bthere",
+   "ok": false,
+   "error": "Subject must not contain control characters"
+  },
+  {
+   "input": "Hi\fthere",
+   "ok": false,
+   "error": "Subject must not contain control characters"
+  },
+  {
+   "input": "invoice\u202efdp.exe",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u202ab",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u202bb",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u202cb",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u202db",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u2066b",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u2067b",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u2068b",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u2069b",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u200bb",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u2060b",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u2061b",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u2062b",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u2063b",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\u2064b",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "a\ufeffb",
+   "ok": false,
+   "error": "Subject must not contain bidirectional override or invisible characters"
+  },
+  {
+   "input": "\u05d4\u05d6\u05de\u05e0\u05d4 1001\u200f",
+   "ok": true,
+   "value": "\u05d4\u05d6\u05de\u05e0\u05d4 1001\u200f"
+  },
+  {
+   "input": "\u0641\u0627\u062a\u0648\u0631\u0629 \u061c#42",
+   "ok": true,
+   "value": "\u0641\u0627\u062a\u0648\u0631\u0629 \u061c#42"
+  },
+  {
+   "input": "\u05ea\u05d5\u05d3\u05d4 Acme Pro\u200e",
+   "ok": true,
+   "value": "\u05ea\u05d5\u05d3\u05d4 Acme Pro\u200e"
+  },
+  {
+   "input": "\u200e\u200f\u061c Jane",
+   "ok": true,
+   "value": "\u200e\u200f\u061c Jane"
+  },
+  {
+   "input": "Family \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u4f60\u597d",
+   "ok": true,
+   "value": "Family \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u4f60\u597d"
+  },
+  {
+   "input": "J\u00f6rg \ud83d\ude00",
+   "ok": true,
+   "value": "J\u00f6rg \ud83d\ude00"
+  },
+  {
+   "input": "a\u00adb",
+   "ok": true,
+   "value": "a\u00adb"
+  },
+  {
+   "input": "a\u2065b",
+   "ok": true,
+   "value": "a\u2065b"
+  },
+  {
+   "input": "a\u00a0b",
+   "ok": true,
+   "value": "a\u00a0b"
+  },
+  {
+   "input": "\u00a0",
+   "ok": true,
+   "value": "\u00a0"
+  },
+  {
+   "input": "\u3000",
+   "ok": true,
+   "value": "\u3000"
+  },
+  {
+   "input": "a\u180eb",
+   "ok": true,
+   "value": "a\u180eb"
+  },
+  {
+   "input": "a\udb40\udc01b",
+   "ok": true,
+   "value": "a\udb40\udc01b"
+  },
+  {
+   "input": "a\ufff9b",
+   "ok": true,
+   "value": "a\ufff9b"
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60",
+   "ok": true,
+   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60"
+  }
+ ],
+ "filenames": [
+  {
+   "input": "invoice.pdf",
+   "ok": true,
+   "value": "invoice.pdf"
+  },
+  {
+   "input": "report 2026.xlsx",
+   "ok": true,
+   "value": "report 2026.xlsx"
+  },
+  {
+   "input": "  spaced.txt  ",
+   "ok": true,
+   "value": "spaced.txt"
+  },
+  {
+   "input": "r\u00e9sum\u00e9.pdf",
+   "ok": true,
+   "value": "r\u00e9sum\u00e9.pdf"
+  },
+  {
+   "input": "\u4f60\u597d.txt",
+   "ok": true,
+   "value": "\u4f60\u597d.txt"
+  },
+  {
+   "input": "\ud83d\ude00.png",
+   "ok": true,
+   "value": "\ud83d\ude00.png"
+  },
+  {
+   "input": "invoices/invoice.pdf",
+   "ok": false,
+   "error": "Attachment filename must not include a path"
+  },
+  {
+   "input": "..\\evil.exe",
+   "ok": false,
+   "error": "Attachment filename must not include a path"
+  },
+  {
+   "input": "C:\\x.txt",
+   "ok": false,
+   "error": "Attachment filename must not include a path"
+  },
+  {
+   "input": "/etc/passwd",
+   "ok": false,
+   "error": "Attachment filename must not include a path"
+  },
+  {
+   "input": "a\r\nb.txt",
+   "ok": false,
+   "error": "Attachment filename must not contain line breaks or control characters"
+  },
+  {
+   "input": "a\nb.txt",
+   "ok": false,
+   "error": "Attachment filename must not contain line breaks or control characters"
+  },
+  {
+   "input": "a\u0085b.txt",
+   "ok": false,
+   "error": "Attachment filename must not contain line breaks or control characters"
+  },
+  {
+   "input": "a\u2028b.txt",
+   "ok": false,
+   "error": "Attachment filename must not contain line breaks or control characters"
+  },
+  {
+   "input": "a\u2029b.txt",
+   "ok": false,
+   "error": "Attachment filename must not contain line breaks or control characters"
+  },
+  {
+   "input": "a\tb.txt",
+   "ok": false,
+   "error": "Attachment filename must not contain line breaks or control characters"
+  },
+  {
+   "input": "a\u0000b.txt",
+   "ok": false,
+   "error": "Attachment filename must not contain line breaks or control characters"
+  },
+  {
+   "input": "a\u007fb.txt",
+   "ok": false,
+   "error": "Attachment filename must not contain line breaks or control characters"
+  },
+  {
+   "input": "a\u009fb.txt",
+   "ok": false,
+   "error": "Attachment filename must not contain line breaks or control characters"
+  },
+  {
+   "input": "invoice\u202efdp.pdf",
+   "ok": false,
+   "error": "Attachment filename must not contain hidden or formatting characters"
+  },
+  {
+   "input": "invoice\u200e.pdf",
+   "ok": false,
+   "error": "Attachment filename must not contain hidden or formatting characters"
+  },
+  {
+   "input": "invoice\u200f.pdf",
+   "ok": false,
+   "error": "Attachment filename must not contain hidden or formatting characters"
+  },
+  {
+   "input": "invoice\u061c.pdf",
+   "ok": false,
+   "error": "Attachment filename must not contain hidden or formatting characters"
+  },
+  {
+   "input": "a\u200bb.pdf",
+   "ok": false,
+   "error": "Attachment filename must not contain hidden or formatting characters"
+  },
+  {
+   "input": "a\u200cb.pdf",
+   "ok": false,
+   "error": "Attachment filename must not contain hidden or formatting characters"
+  },
+  {
+   "input": "a\u200db.pdf",
+   "ok": false,
+   "error": "Attachment filename must not contain hidden or formatting characters"
+  },
+  {
+   "input": "a\ufeffb.pdf",
+   "ok": false,
+   "error": "Attachment filename must not contain hidden or formatting characters"
+  },
+  {
+   "input": "a\u00adb.pdf",
+   "ok": false,
+   "error": "Attachment filename must not contain hidden or formatting characters"
+  },
+  {
+   "input": "a\u2066b.pdf",
+   "ok": false,
+   "error": "Attachment filename must not contain hidden or formatting characters"
+  },
+  {
+   "input": "",
+   "ok": false,
+   "error": "Attachment filename is invalid"
+  },
+  {
+   "input": "   ",
+   "ok": false,
+   "error": "Attachment filename is invalid"
+  },
+  {
+   "input": ".",
+   "ok": false,
+   "error": "Attachment filename is invalid"
+  },
+  {
+   "input": "..",
+   "ok": false,
+   "error": "Attachment filename is invalid"
+  },
+  {
+   "input": "...",
+   "ok": true,
+   "value": "..."
+  },
+  {
+   "input": ". ",
+   "ok": false,
+   "error": "Attachment filename is invalid"
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "ok": true,
+   "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "ok": false,
+   "error": "Attachment filename is too long"
+  },
+  {
+   "input": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9a",
+   "ok": true,
+   "value": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9a"
+  },
+  {
+   "input": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+   "ok": false,
+   "error": "Attachment filename is too long"
+  },
+  {
+   "input": "\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60",
+   "ok": true,
+   "value": "\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60"
+  },
+  {
+   "input": "\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60\u4f60",
+   "ok": false,
+   "error": "Attachment filename is too long"
+  },
+  {
+   "input": " aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "ok": true,
+   "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "input": "file.",
+   "ok": true,
+   "value": "file."
+  },
+  {
+   "input": "a\u00a0b.txt",
+   "ok": true,
+   "value": "a\u00a0b.txt"
+  }
+ ]
+}

@@ -1,0 +1,365 @@
+from __future__ import annotations
+
+import base64
+import dataclasses
+from datetime import UTC, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from _support import simple_email
+from mailblaze_transactional import Attachment, Email, ValidationError
+
+
+def _base() -> Email:
+    return Email().to("a@example.com", "A").from_("b@example.com", "B").subject("Hi")
+
+
+def test_minimal_html_body() -> None:
+    body = simple_email().to_request_body()
+    assert body == {
+        "to_email": "jane@example.com",
+        "to_name": "Jane Doe",
+        "from_email": "billing@example.com",
+        "from_name": "Acme",
+        "subject": "Your receipt",
+        "body": base64.b64encode(b"<p>Thanks</p>").decode(),
+    }
+
+
+def test_full_html_body() -> None:
+    when = datetime(2026, 11, 17, 14, 57, 9, 123456, tzinfo=timezone(timedelta(hours=8)))
+    body = (
+        simple_email()
+        .text("Thanks")
+        .reply_to("help@example.com", "Help Desk")
+        .cc("one@example.com", "two@example.com")
+        .cc("three@example.com")
+        .bcc("audit@example.com")
+        .category("receipts")
+        .send_at(when)
+        .attach(Attachment.from_bytes("a.txt", b"hello"))
+        .to_request_body()
+    )
+    assert body["plain_text"] == base64.b64encode(b"Thanks").decode()
+    assert body["reply_to_email"] == "help@example.com"
+    assert body["reply_to_name"] == "Help Desk"
+    assert body["cc"] == "one@example.com,two@example.com,three@example.com"
+    assert body["bcc"] == "audit@example.com"
+    assert body["category"] == "receipts"
+    assert body["send_at"] == "2026-11-17T14:57:09+08:00"
+    assert body["attachments"] == [{"name": "a.txt", "data": "aGVsbG8="}]
+    assert "merge_tags" not in body
+    assert "template_id" not in body
+
+
+def test_reply_to_without_a_name() -> None:
+    body = simple_email().reply_to("help@example.com").to_request_body()
+    assert body["reply_to_email"] == "help@example.com"
+    assert "reply_to_name" not in body
+
+
+def test_base64_is_strict_and_unwrapped() -> None:
+    html = "<p>" + "\u4f60\u597d " * 5000 + "</p>"
+    encoded = simple_email().html(html).to_request_body()["body"]
+    assert isinstance(encoded, str)
+    assert "\n" not in encoded
+    assert base64.b64decode(encoded, validate=True).decode("utf-8") == html
+
+
+def test_bytes_bodies_are_decoded_as_utf8() -> None:
+    body = _base().html("<p>caf\u00e9</p>".encode()).text(b"cafe").to_request_body()
+    assert base64.b64decode(str(body["body"])) == "<p>caf\u00e9</p>".encode()
+    assert base64.b64decode(str(body["plain_text"])) == b"cafe"
+
+
+def test_template_body() -> None:
+    body = (
+        _base()
+        .template_id("ab123456-1234-1234-1234-123456789abc")
+        .merge_tags({"NAME": "Jane", "ORDER_ID": 1001})
+        .merge_tags({"MAILBLAZE_PREHEADER": "Your order", "NAME": "Janet"})
+        .to_request_body()
+    )
+    assert body["template_id"] == "ab123456-1234-1234-1234-123456789abc"
+    assert body["merge_tags"] == {
+        "NAME": "Janet",
+        "ORDER_ID": "1001",
+        "MAILBLAZE_PREHEADER": "Your order",
+    }
+    assert "body" not in body
+
+
+def test_template_without_tags_sends_an_empty_object() -> None:
+    assert _base().template_id("t-1").to_request_body()["merge_tags"] == {}
+
+
+def test_numeric_tag_names_stay_object_keys() -> None:
+    assert _base().template_id("t").merge_tags({"0": "zero"}).to_request_body()["merge_tags"] == {
+        "0": "zero"
+    }
+
+
+@pytest.mark.parametrize(
+    ("value", "sent"),
+    [
+        (True, "1"),
+        (False, "0"),
+        (None, ""),
+        (0, "0"),
+        (-12, "-12"),
+        (1.5, "1.5"),
+        (2.0, "2"),
+        (0.1 + 0.2, "0.30000000000000004"),
+        (1e20, "1e+20"),
+        ("", ""),
+        ("  padded  ", "  padded  "),
+        ("\u4f60\u597d \U0001f600", "\u4f60\u597d \U0001f600"),
+        ("<br>line two", "<br>line two"),
+        ("\u200e\u202e", "\u200e\u202e"),
+    ],
+)
+def test_merge_tag_values(value: str | int | float | bool | None, sent: str) -> None:
+    tags = _base().template_id("t").merge_tags({"V": value}).to_request_body()["merge_tags"]
+    assert tags == {"V": sent}
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["a\rb", "a\nb", "a\r\nb", "a\u0085b", "a\u2028b", "a\u2029b", "\n", "trailing\n"],
+)
+def test_merge_tag_values_reject_line_breaks(value: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        Email().merge_tags({"NAME": value})
+    assert str(caught.value) == "Merge tag value must not contain line breaks"
+    assert caught.value.http_status is None
+
+
+@pytest.mark.parametrize(
+    "char",
+    [
+        chr(c)
+        for c in [
+            *range(0x0A),
+            0x0B,
+            0x0C,
+            *range(0x0E, 0x20),
+            *range(0x7F, 0x85),
+            *range(0x86, 0xA0),
+        ]
+    ],
+)
+def test_merge_tag_values_reject_control_characters(char: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        Email().merge_tags({"NAME": f"a{char}b"})
+    assert str(caught.value) == "Merge tag value must not contain control characters"
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_merge_tag_values_reject_non_finite_floats(value: float) -> None:
+    with pytest.raises(ValidationError, match="finite"):
+        Email().merge_tags({"N": value})
+
+
+@pytest.mark.parametrize("value", [b"bytes", [1], {"a": 1}, object()])
+def test_merge_tag_values_reject_other_types(value: object) -> None:
+    with pytest.raises(ValidationError, match="must be str, int, float, bool, or None"):
+        Email().merge_tags({"N": value})  # type: ignore[dict-item]
+
+
+@pytest.mark.parametrize("name", ["name", "NAME-1", "", "NAME ", "N\u00c4", 1, "\uff21"])
+def test_merge_tag_names(name: object) -> None:
+    with pytest.raises(ValidationError, match=r"^Merge tag names must match \[A-Z0-9_\]$"):
+        Email().merge_tags({name: "x"})  # type: ignore[dict-item]
+
+
+def test_merge_tags_needs_a_mapping() -> None:
+    with pytest.raises(ValidationError, match="mapping"):
+        Email().merge_tags([("NAME", "x")])  # type: ignore[arg-type]
+
+
+def test_a_rejected_tag_leaves_the_email_unchanged() -> None:
+    email = _base().template_id("t").merge_tags({"A": "1"})
+    with pytest.raises(ValidationError):
+        email.merge_tags({"B": "2", "C": "bad\n"})
+    assert email.to_request_body()["merge_tags"] == {"A": "1"}
+
+
+def test_required_fields() -> None:
+    with pytest.raises(ValidationError, match=r"^to\(\), from_\(\), and subject\(\) are required$"):
+        Email().from_("b@example.com", "B").subject("S").html("x").to_request_body()
+
+
+def test_html_or_template_is_required() -> None:
+    with pytest.raises(ValidationError) as caught:
+        _base().to_request_body()
+    assert caught.value.error_code == "150.012"
+    assert caught.value.http_status is None
+    with pytest.raises(ValidationError, match="Either html"):
+        _base().text("only text").to_request_body()
+
+
+def test_html_and_template_are_exclusive() -> None:
+    with pytest.raises(ValidationError, match=r"html\(\) cannot be combined with template_id\(\)"):
+        _base().template_id("t").html("<p>x</p>")
+    with pytest.raises(ValidationError, match=r"html\(\) cannot be combined"):
+        _base().merge_tags({"A": "1"}).html("<p>x</p>")
+    with pytest.raises(ValidationError, match=r"text\(\) cannot be combined"):
+        _base().template_id("t").text("x")
+    with pytest.raises(ValidationError, match=r"template_id\(\) cannot be combined"):
+        _base().html("<p>x</p>").template_id("t")
+    with pytest.raises(ValidationError, match=r"template_id\(\) cannot be combined"):
+        _base().text("x").template_id("t")
+    with pytest.raises(ValidationError, match=r"merge_tags\(\) cannot be combined"):
+        _base().html("<p>x</p>").merge_tags({"A": "1"})
+
+
+@pytest.mark.parametrize("html", ["", "   ", "\n\t\r", "\x00"])
+def test_empty_html_is_rejected(html: str) -> None:
+    with pytest.raises(ValidationError, match=r"html\(\) must not be empty"):
+        Email().html(html)
+
+
+def test_body_type_is_checked() -> None:
+    with pytest.raises(ValidationError, match="takes str or bytes"):
+        Email().html(123)  # type: ignore[arg-type]
+
+
+def test_builder_is_immutable_and_a_shared_base_is_unchanged() -> None:
+    base = Email().from_("billing@example.com", "Acme").subject("Your receipt").html("<p>T</p>")
+    for_a = base.to("a@example.com", "A").cc("ops@example.com")
+    for_b = base.to("b@example.com", "B")
+    assert for_a.to_request_body()["to_email"] == "a@example.com"
+    assert for_a.to_request_body()["cc"] == "ops@example.com"
+    assert for_b.to_request_body()["to_email"] == "b@example.com"
+    assert "cc" not in for_b.to_request_body()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        base._subject = "changed"  # type: ignore[misc]
+
+
+def test_every_method_returns_a_new_email() -> None:
+    email = Email()
+    copies = [
+        email.to("a@example.com", "A"),
+        email.from_("a@example.com", "A"),
+        email.subject("Hello"),
+        email.html("<p>Hi</p>"),
+        email.text("Hi"),
+        email.template_id("template-1"),
+        email.merge_tags({"NAME": "Jane"}),
+        email.reply_to("a@example.com"),
+        email.cc("a@example.com"),
+        email.bcc("a@example.com"),
+        email.category("receipts"),
+        email.send_at(datetime.now(UTC)),
+        email.attach(Attachment.from_bytes("x.txt", b"x")),
+    ]
+    for copy in copies:
+        assert copy is not email
+        assert copy != email
+    assert email == Email()
+
+
+def test_attach_appends_and_checks_types() -> None:
+    a = Attachment.from_bytes("a.txt", b"a")
+    b = Attachment.from_bytes("b.txt", b"b")
+    body = simple_email().attach(a).attach(b).to_request_body()
+    assert body["attachments"] == [
+        {"name": "a.txt", "data": "YQ=="},
+        {"name": "b.txt", "data": "Yg=="},
+    ]
+    with pytest.raises(ValidationError, match="Attachment objects"):
+        simple_email().attach(b"raw")  # type: ignore[arg-type]
+
+
+def test_attachments_work_with_templates() -> None:
+    body = _base().template_id("t").attach(Attachment.from_bytes("a.txt", b"a")).to_request_body()
+    assert body["attachments"] == [{"name": "a.txt", "data": "YQ=="}]
+
+
+class TestSendAt:
+    def test_utc_is_sent_with_a_numeric_offset(self) -> None:
+        body = (
+            simple_email().send_at(datetime(2026, 11, 11, 15, 4, 5, tzinfo=UTC)).to_request_body()
+        )
+        assert body["send_at"] == "2026-11-11T15:04:05+00:00"
+
+    def test_negative_offset(self) -> None:
+        when = datetime(2026, 11, 17, 9, 0, 0, tzinfo=timezone(timedelta(hours=-5)))
+        assert (
+            simple_email().send_at(when).to_request_body()["send_at"] == "2026-11-17T09:00:00-05:00"
+        )
+
+    def test_zoneinfo(self) -> None:
+        when = datetime(2026, 11, 17, 14, 57, 9, tzinfo=ZoneInfo("Asia/Manila"))
+        assert (
+            simple_email().send_at(when).to_request_body()["send_at"] == "2026-11-17T14:57:09+08:00"
+        )
+
+    def test_naive_datetimes_are_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="timezone-aware"):
+            Email().send_at(datetime(2026, 11, 17, 9, 0, 0))
+
+    def test_non_datetimes_are_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="takes a datetime"):
+            Email().send_at("2026-11-17T09:00:00+00:00")  # type: ignore[arg-type]
+
+    def test_second_offsets_are_sent_in_utc(self) -> None:
+        when = datetime(1900, 1, 1, 12, 0, 0, tzinfo=ZoneInfo("Asia/Manila"))
+        offset = when.utcoffset()
+        assert offset is not None
+        sent = simple_email().send_at(when).to_request_body()["send_at"]
+        assert isinstance(sent, str)
+        if offset % timedelta(minutes=1):
+            assert sent.endswith("+00:00")
+        assert datetime.fromisoformat(sent) == when.replace(microsecond=0)
+
+
+def test_long_subjects_are_sent_unchanged() -> None:
+    subject = "a" * 1200 + "\u4f60" * 400
+    assert _base().subject(subject).html("x").to_request_body()["subject"] == subject
+
+
+def test_addresses_are_trimmed_of_spaces() -> None:
+    assert (
+        Email()
+        .to("  jane@example.com ", "Jane")
+        .from_("b@example.com", "B")
+        .subject("S")
+        .html("x")
+        .to_request_body()["to_email"]
+        == "jane@example.com"
+    )
+
+
+def test_quoted_local_parts_are_sent_unchanged() -> None:
+    address = '"jane"@example.com'
+    body = (
+        Email()
+        .to(address, "Jane")
+        .from_('"billing"@example.com', "Acme")
+        .reply_to(address)
+        .subject("Hi")
+        .html("<p>Hi</p>")
+        .cc(address, "ops@example.com")
+        .bcc(address)
+        .to_request_body()
+    )
+    assert body["to_email"] == address
+    assert body["from_email"] == '"billing"@example.com'
+    assert body["cc"] == '"jane"@example.com,ops@example.com'
+
+
+def test_repr_does_not_include_bodies() -> None:
+    text = repr(simple_email().attach(Attachment.from_bytes("a.txt", b"secret-bytes")))
+    assert "Thanks" not in text
+    assert "c2VjcmV0" not in text
+    assert "jane@example.com" in text
+    assert "attachments=1" in text
+    assert "template_id='t'" in repr(_base().template_id("t"))
+
+
+def test_offsets_with_seconds_are_sent_in_utc() -> None:
+    when = datetime(2026, 1, 1, 12, 0, 30, tzinfo=timezone(timedelta(hours=1, seconds=30)))
+    sent = simple_email().send_at(when).to_request_body()["send_at"]
+    assert sent == "2026-01-01T11:00:00+00:00"
