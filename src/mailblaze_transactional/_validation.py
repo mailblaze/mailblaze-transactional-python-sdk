@@ -201,7 +201,7 @@ def merge_tag_value(value: object) -> str:
 
 
 def merge_tags(tags: Mapping[str, MergeTagValue]) -> dict[str, str]:
-    if not is_a(tags, Mapping):
+    if not is_instance(tags, Mapping):
         raise ValidationError("merge_tags() takes a mapping of tag names to values")
     return {merge_tag_name(name): merge_tag_value(value) for name, value in tags.items()}
 
@@ -215,12 +215,18 @@ def has_type(value: object, kind: type[_T]) -> TypeGuard[_T]:
 
 
 def is_a(value: object, kind: type | tuple[type, ...]) -> bool:
-    """Check an argument's type at run time, whatever its static type says.
+    """Check a plain value's type (str, bytes, int, datetime, ...) at run time.
 
     This uses the real type rather than ``isinstance()``, which an object can satisfy by faking
-    ``__class__``.
+    ``__class__``. For objects the caller supplies, such as a transport, an SSL context or a
+    mapping, use :func:`is_instance`, so duck types and mocks keep working.
     """
     return issubclass(type(value), kind)
+
+
+def is_instance(value: object, kind: type | tuple[type, ...]) -> bool:
+    """``isinstance()`` for objects the caller supplies, whatever their static type says."""
+    return isinstance(value, kind)
 
 
 def _require_str(value: object, label: str) -> None:

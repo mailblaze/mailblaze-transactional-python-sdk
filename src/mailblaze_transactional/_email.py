@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 from . import _validation
 from ._attachment import Attachment, payload
-from ._validation import MergeTagValue, has_type, is_a
+from ._validation import MergeTagValue, has_type, is_a, is_instance
 from .errors import ValidationError
 
 __all__ = ["Email", "MergeTagValue"]
@@ -150,7 +150,7 @@ class Email:
     def attach(self, *attachments: Attachment) -> Email:
         """Add attachments. Each call adds to the attachments already set."""
         for attachment in attachments:
-            if not is_a(attachment, Attachment):
+            if not is_instance(attachment, Attachment):
                 raise ValidationError("attach() takes Attachment objects")
         return dataclasses.replace(self, _attachments=self._attachments + attachments)
 

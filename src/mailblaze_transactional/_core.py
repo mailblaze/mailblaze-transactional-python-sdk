@@ -19,7 +19,7 @@ from urllib.parse import urlencode, urlsplit
 from . import _redact
 from ._cause import RedactedError
 from ._redact import Secret
-from ._validation import has_type, is_a
+from ._validation import has_type, is_a, is_instance
 from ._version import __version__
 from .errors import (
     ApiError,
@@ -125,7 +125,7 @@ def _plain_number(value: object) -> float | None:
 
 
 def check_ssl_context(context: ssl.SSLContext) -> None:
-    if not is_a(context, ssl.SSLContext):
+    if not is_instance(context, ssl.SSLContext):
         raise ConfigurationError("ssl_context must be an ssl.SSLContext")
     if context.verify_mode != ssl.CERT_REQUIRED or not context.check_hostname:
         raise ConfigurationError(

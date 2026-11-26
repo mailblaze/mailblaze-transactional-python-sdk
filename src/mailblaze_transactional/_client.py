@@ -12,7 +12,7 @@ from typing import Final, TypeVar
 
 from . import _core, _parse
 from ._email import Email
-from ._validation import is_a
+from ._validation import is_instance
 from .errors import (
     ApiError,
     ConfigurationError,
@@ -29,6 +29,14 @@ DEFAULT_BASE_URL: Final = _core.DEFAULT_BASE_URL
 DEFAULT_TIMEOUT: Final = _core.DEFAULT_TIMEOUT
 
 _T = TypeVar("_T")
+
+
+def _has_transport_methods(transport: object) -> bool:
+    # A structural check, so duck-typed transports, instance attributes and mocks are accepted.
+    return callable(getattr(transport, "send", None)) and callable(
+        getattr(transport, "close", None)
+    )
+
 
 logger = logging.getLogger("mailblaze_transactional")
 
@@ -89,7 +97,7 @@ class Client:
             )
         if ssl_context is not None:
             _core.check_ssl_context(ssl_context)
-        if transport is not None and not is_a(transport, Transport):
+        if transport is not None and not _has_transport_methods(transport):
             raise ConfigurationError("transport must have send() and close() methods")
         self._transport: Transport = (
             transport if transport is not None else StdlibTransport(ssl_context=ssl_context)
@@ -192,7 +200,7 @@ class Emails:
         The request is never retried. After a :class:`TransportError` or an
         :class:`UnconfirmedSendError`, check :meth:`list` or :meth:`get` before sending again.
         """
-        if not is_a(email, Email):
+        if not is_instance(email, Email):
             raise TypeError("send() takes an Email")
         payload = self._request("POST", "/transactional", email.to_request_body(), None)
         try:

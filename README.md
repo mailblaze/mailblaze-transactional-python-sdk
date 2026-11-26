@@ -6,8 +6,6 @@
 - Fully typed (`py.typed`).
 - Invalid input is rejected before any request is made.
 
-[PyPI](https://pypi.org/project/mailblaze-transactional/) · [Source](https://github.com/mailblaze/mailblaze-transactional-python-sdk) · [Changelog](https://github.com/mailblaze/mailblaze-transactional-python-sdk/blob/master/CHANGELOG.md)
-
 ## Install
 
 ```bash

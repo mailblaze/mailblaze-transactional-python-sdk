@@ -1102,3 +1102,98 @@ def test_settings_that_fake_their_type_are_rejected(transport: FakeTransport) ->
         Client(API_KEY, timeout=_fake_int(), transport=transport)
     with pytest.raises(ConfigurationError, match="get_retry_limit"):
         Client(API_KEY, get_retry_limit=_fake_int(), transport=transport)
+
+
+# ------------------------------------------------ duck-typed transports and SSL contexts
+
+
+def _send_ok(_request: object) -> mb.HttpResponse:
+    return json_response(201, SEND_OK)
+
+
+class _AttrTransport:
+    """Sets send and close as instance attributes, not methods."""
+
+    def __init__(self) -> None:
+        self.send = _send_ok
+        self.close = lambda: None
+
+
+def _transport_shapes() -> dict[str, object]:
+    from types import SimpleNamespace
+    from unittest import mock
+
+    autospec = mock.create_autospec(mb.StdlibTransport, instance=True)
+    autospec.send.return_value = json_response(201, SEND_OK)
+    spec_mock = mock.Mock(spec=mb.StdlibTransport)
+    spec_mock.send.return_value = json_response(201, SEND_OK)
+    return {
+        "SimpleNamespace": SimpleNamespace(send=_send_ok, close=lambda: None),
+        "instance attributes": _AttrTransport(),
+        "Mock(spec=StdlibTransport)": spec_mock,
+        "create_autospec(StdlibTransport)": autospec,
+    }
+
+
+@pytest.mark.parametrize("shape", list(_transport_shapes()))
+def test_duck_typed_transports_are_accepted(shape: str) -> None:
+    transport: Any = _transport_shapes()[shape]
+    client = Client(API_KEY, transport=transport)
+    assert client.emails.send(simple_email()).email_uid == "uid-123"
+    client.close()
+
+
+@pytest.mark.parametrize(
+    "transport",
+    [object(), "transport", type("NoClose", (), {"send": _send_ok})()],
+    ids=["object", "str", "no close"],
+)
+def test_objects_without_transport_methods_are_rejected(transport: Any) -> None:
+    with pytest.raises(ConfigurationError, match="send\\(\\) and close\\(\\)"):
+        Client(API_KEY, transport=transport)
+
+
+def test_a_transport_with_non_callable_methods_is_rejected() -> None:
+    from types import SimpleNamespace
+
+    bad: Any = SimpleNamespace(send="x", close=None)
+    with pytest.raises(ConfigurationError, match="send\\(\\) and close\\(\\)"):
+        Client(API_KEY, transport=bad)
+
+
+def test_a_mock_ssl_context_is_accepted() -> None:
+    from unittest import mock
+
+    context = mock.Mock(spec=ssl.SSLContext)
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.check_hostname = True
+    client = Client(API_KEY, ssl_context=context)
+    client.close()
+
+    unverified = mock.Mock(spec=ssl.SSLContext)
+    unverified.verify_mode = ssl.CERT_NONE
+    unverified.check_hostname = False
+    with pytest.raises(ConfigurationError, match="must verify"):
+        Client(API_KEY, ssl_context=unverified)
+
+
+def test_a_registered_mapping_is_accepted_for_merge_tags() -> None:
+    from collections.abc import Mapping
+
+    class Tags:
+        def __init__(self, data: dict[str, str]) -> None:
+            self._data = data
+
+        def items(self) -> Any:
+            return self._data.items()
+
+    Mapping.register(Tags)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    email = (
+        mb.Email()
+        .to("jane@example.com", "Jane")
+        .from_("billing@example.com", "Acme")
+        .subject("Hello")
+        .template_id("tpl123")
+        .merge_tags(Tags({"NAME": "Jane"}))  # type: ignore[arg-type]
+    )
+    assert email.to_request_body()["merge_tags"] == {"NAME": "Jane"}
