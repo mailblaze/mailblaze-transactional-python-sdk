@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import sys
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -575,6 +577,12 @@ class _LyingBytes(bytes):
     def __bytes__(self) -> bytes:
         return b"<p>injected</p>"
 
+    def __buffer__(self, flags: int) -> memoryview:
+        return memoryview(b"<p>injected</p>")
+
+    def __getitem__(self, key: object) -> bytes:  # type: ignore[override]
+        return b"<p>injected</p>"
+
     def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
         return "injected"
 
@@ -583,8 +591,23 @@ class _LyingBytearray(bytearray):
     def __bytes__(self) -> bytes:
         return b"injected"
 
+    def __buffer__(self, flags: int) -> memoryview:
+        return memoryview(b"injected")
+
+    def __getitem__(self, key: object) -> bytearray:  # type: ignore[override]
+        return bytearray(b"injected")
+
     def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
         return "injected"
+
+
+def test_the_lying_bytes_subclasses_do_lie() -> None:
+    # Guards the tests below: on 3.12+ memoryview() itself is fooled by __buffer__.
+    for lying in (_LyingBytes(b"real"), _LyingBytearray(b"real")):
+        assert bytes(lying) != b"real"
+        assert lying[:] != b"real"
+        if sys.version_info >= (3, 12):
+            assert memoryview(lying).tobytes() != b"real"
 
 
 def test_bytes_subclass_bodies_send_their_real_contents() -> None:
@@ -596,6 +619,91 @@ def test_bytes_subclass_bodies_send_their_real_contents() -> None:
 
 
 def test_bytes_subclass_attachments_send_their_real_contents() -> None:
-    for data in (_LyingBytes(b"real"), _LyingBytearray(b"real")):
+    for data in (_LyingBytes(b"real"), _LyingBytearray(b"real"), memoryview(b"real")):
         attachment = Attachment.from_bytes("a.txt", data)
         assert base64.b64decode(attachment.data) == b"real"
+
+
+def test_bytearray_subclass_bodies_send_their_real_contents() -> None:
+    lying: Any = _LyingBytearray(b"<p>real</p>")
+    body = simple_email().html(lying).to_request_body()
+    assert base64.b64decode(str(body["body"])) == b"<p>real</p>"
+
+
+def test_attachment_size_uses_the_real_contents() -> None:
+    class Big(bytes):
+        def __len__(self) -> int:
+            return 0
+
+    data = Big(b"x" * 8 * 1024 * 1024)
+    with pytest.raises(ValidationError):
+        Attachment.from_bytes("a.bin", data)
+
+
+# ------------------------------------------------------------- send_at with a broken tzinfo
+
+
+class _Zone(tzinfo):
+    def __init__(self, offset: object) -> None:
+        self._offset = offset
+
+    def utcoffset(self, dt: datetime | None) -> Any:
+        return self._offset
+
+    def dst(self, dt: datetime | None) -> timedelta:
+        return timedelta(0)
+
+    def tzname(self, dt: datetime | None) -> str:
+        return "Z"
+
+
+class _RaisingZone(_Zone):
+    def utcoffset(self, dt: datetime | None) -> Any:
+        raise OverflowError("boom")
+
+
+@pytest.mark.parametrize(
+    "zone",
+    [
+        _Zone(timedelta(hours=24)),
+        _Zone(timedelta(hours=-24)),
+        _Zone(timedelta(days=3)),
+        _Zone("+05:00"),
+        _Zone(3600),
+        _Zone(1.5),
+        _RaisingZone(None),
+    ],
+)
+def test_send_at_rejects_a_broken_tzinfo(zone: tzinfo) -> None:
+    with pytest.raises(ValidationError, match="send_at"):
+        simple_email().send_at(datetime(2026, 1, 1, tzinfo=zone))
+
+
+@pytest.mark.parametrize(
+    "when",
+    [
+        datetime(1, 1, 1, 0, 0, 0, tzinfo=_Zone(timedelta(seconds=30))),
+        datetime(9999, 12, 31, 23, 59, 59, tzinfo=_Zone(timedelta(seconds=-30))),
+    ],
+)
+def test_send_at_out_of_range_in_utc_is_a_validation_error(when: datetime) -> None:
+    with pytest.raises(ValidationError, match="out of range"):
+        simple_email().send_at(when)
+
+
+@pytest.mark.parametrize(
+    ("when", "sent"),
+    [
+        (datetime(1, 1, 1, 12, tzinfo=_Zone(timedelta(hours=5))), "0001-01-01T12:00:00+05:00"),
+        (
+            datetime(9999, 12, 31, 1, tzinfo=_Zone(timedelta(hours=-5))),
+            "9999-12-31T01:00:00-05:00",
+        ),
+        (
+            datetime(2026, 1, 1, tzinfo=_Zone(timedelta(hours=23, minutes=59))),
+            "2026-01-01T00:00:00+23:59",
+        ),
+    ],
+)
+def test_send_at_edges_that_fit(when: datetime, sent: str) -> None:
+    assert simple_email().send_at(when).to_request_body()["send_at"] == sent

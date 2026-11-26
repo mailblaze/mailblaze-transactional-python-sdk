@@ -216,8 +216,7 @@ class Email:
 def _body_text(value: str | bytes, label: str) -> str:
     if isinstance(value, bytes | bytearray):
         try:
-            # memoryview reads the buffer, so a subclass's __bytes__ cannot change the content.
-            return memoryview(value).tobytes().decode("utf-8")
+            return _validation.plain_bytes(value).decode("utf-8")
         except UnicodeDecodeError:
             raise ValidationError(f"{label} must be valid UTF-8") from None
     if not is_a(value, str):
@@ -236,7 +235,13 @@ def _format_send_at(when: datetime) -> str:
         raise ValidationError("send_at() takes a datetime")
     # Unbound datetime methods and the field descriptors read the real value, so a subclass
     # that overrides utcoffset(), isoformat(), __str__ or the fields cannot change what is sent.
-    offset = datetime.utcoffset(when)
+    try:
+        offset = datetime.utcoffset(when)
+    except (ValueError, TypeError, OverflowError):
+        # A custom tzinfo returned an offset of a day or more, or something not a timedelta.
+        raise ValidationError(
+            "send_at() needs a time zone whose offset is a timedelta of less than 24 hours"
+        ) from None
     if offset is not None:
         offset = _plain_timedelta(offset)
     if offset is None:
@@ -255,7 +260,10 @@ def _format_send_at(when: datetime) -> str:
     )
     # RFC 3339 offsets have whole minutes. Historic zones with second offsets are sent in UTC.
     if offset % timedelta(minutes=1):
-        plain = plain.astimezone(UTC)
+        try:
+            plain = plain.astimezone(UTC)
+        except (ValueError, OverflowError):
+            raise ValidationError("send_at() is out of range when converted to UTC") from None
     text = datetime.isoformat(plain, timespec="seconds")
     if _RFC3339.match(text) is None:  # pragma: no cover - defensive
         raise ValidationError("send_at() could not be formatted as an RFC 3339 time")

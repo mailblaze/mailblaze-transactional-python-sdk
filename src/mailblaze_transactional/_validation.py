@@ -144,6 +144,20 @@ def filename(value: str) -> str:
     return value
 
 
+def plain_bytes(value: bytes | bytearray | memoryview) -> bytes:
+    """Copy the stored bytes, bypassing a subclass's ``__bytes__``, ``__buffer__`` or slicing.
+
+    ``bytes(value)`` uses ``__bytes__`` and, from Python 3.12, ``memoryview(value)`` uses
+    ``__buffer__``, so both can be overridden. The base types' own ``__getitem__`` reads the
+    stored contents. ``memoryview`` cannot be subclassed.
+    """
+    if isinstance(value, bytes):
+        return bytes.__getitem__(value, slice(None))
+    if isinstance(value, bytearray):
+        return bytes(bytearray.__getitem__(value, slice(None)))
+    return value.tobytes()
+
+
 def merge_tag_name(name: object) -> str:
     if not isinstance(name, str) or _MERGE_TAG_NAME.match(name) is None:
         raise ValidationError("Merge tag names must match [A-Z0-9_]")
