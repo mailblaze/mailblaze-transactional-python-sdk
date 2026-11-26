@@ -997,3 +997,85 @@ def test_integer_send_at_from_the_api(client: Client, transport: FakeTransport) 
         )
     )
     assert client.emails.get("u").send_at == 1763303819
+
+
+class _LyingInt(int):
+    """Reports different text and comparisons than its value."""
+
+    def __str__(self) -> str:
+        return "1&page=999"
+
+    __repr__ = __str__
+
+    def __format__(self, spec: str) -> str:
+        return "1&page=999"
+
+    def __index__(self) -> int:
+        return 999
+
+    def __int__(self) -> int:
+        return 999
+
+    def __le__(self, other: object) -> bool:
+        return True
+
+    def __ge__(self, other: object) -> bool:
+        return True
+
+    def __lt__(self, other: object) -> bool:
+        return False
+
+    def __gt__(self, other: object) -> bool:
+        return False
+
+
+def test_list_sends_the_real_value_of_int_subclasses(
+    client: Client, transport: FakeTransport
+) -> None:
+    transport.queue(json_response(200, {"code": "000.000", "data": {"records": []}}))
+    client.emails.list(page=_LyingInt(3), per_page=_LyingInt(20))
+    assert transport.requests[0].url.endswith("/transactional?page=3&per_page=20")
+
+
+def test_list_range_checks_the_real_value_of_int_subclasses(client: Client) -> None:
+    with pytest.raises(ValidationError, match="page must be at least 1"):
+        client.emails.list(page=_LyingInt(0))
+
+
+def test_list_clamps_the_real_value_of_int_subclasses(
+    client: Client, transport: FakeTransport
+) -> None:
+    transport.queue(json_response(200, {"code": "000.000", "data": {"records": []}}))
+    client.emails.list(per_page=_LyingInt(500))
+    assert transport.requests[0].url.endswith("per_page=50")
+
+
+def test_settings_use_the_real_value_of_number_subclasses(transport: FakeTransport) -> None:
+    from mailblaze_transactional import _core
+
+    class LyingFloat(float):
+        def __float__(self) -> float:
+            return 1e9
+
+        def __le__(self, other: object) -> bool:
+            return False
+
+        def __gt__(self, other: object) -> bool:
+            return False
+
+    settings = _core.make_settings(
+        API_KEY,
+        base_url="https://control.mailblaze.com/api",
+        timeout=LyingFloat(5.0),
+        get_retry_limit=_LyingInt(2),
+        retry_delay_ms=_LyingInt(100),
+        allow_http=False,
+    )
+    assert (settings.timeout, settings.get_retry_limit, settings.retry_delay_ms) == (5.0, 2, 100)
+    assert type(settings.timeout) is float
+    assert type(settings.get_retry_limit) is int
+    with pytest.raises(ConfigurationError, match="timeout"):
+        Client(API_KEY, timeout=LyingFloat(500.0), transport=transport)
+    with pytest.raises(ConfigurationError, match="get_retry_limit"):
+        Client(API_KEY, get_retry_limit=_LyingInt(50), transport=transport)
+    assert Client(API_KEY, timeout=_LyingInt(3), transport=transport) is not None

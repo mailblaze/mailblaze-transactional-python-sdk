@@ -91,25 +91,37 @@ def make_settings(
         raise ConfigurationError(
             "API key must be printable ASCII without spaces or control characters"
         )
-    if (
-        isinstance(timeout, bool)
-        or not is_a(timeout, (int, float))
-        or not math.isfinite(timeout)
-        or timeout <= 0
-        or timeout > MAX_TIMEOUT
-    ):
+    seconds = _plain_number(timeout)
+    if seconds is None or not math.isfinite(seconds) or seconds <= 0 or seconds > MAX_TIMEOUT:
         raise ConfigurationError("timeout must be greater than zero and no more than 120 seconds")
-    if not _int_in_range(get_retry_limit, 0, 5) or not _int_in_range(retry_delay_ms, 0, 5000):
+    retries = _plain_int(get_retry_limit)
+    delay = _plain_int(retry_delay_ms)
+    if retries is None or delay is None or not 0 <= retries <= 5 or not 0 <= delay <= 5000:
         raise ConfigurationError(
             "get_retry_limit must be from 0 to 5 and retry_delay_ms must be from 0 to 5000"
         )
     return Settings(
         api_key=Secret(api_key),
         base_url=normalize_base_url(base_url, allow_http=allow_http),
-        timeout=float(timeout),
-        get_retry_limit=get_retry_limit,
-        retry_delay_ms=retry_delay_ms,
+        timeout=seconds,
+        get_retry_limit=retries,
+        retry_delay_ms=delay,
     )
+
+
+def _plain_int(value: object) -> int | None:
+    """The value as a plain int, or None. Subclass methods are not used, and bool is rejected."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return int.__index__(value)
+
+
+def _plain_number(value: object) -> float | None:
+    """The value as a plain float, or None. Subclass methods are not used, and bool is rejected."""
+    if isinstance(value, float):
+        return float.__float__(value)
+    number = _plain_int(value)
+    return None if number is None else float(number)
 
 
 def check_ssl_context(context: ssl.SSLContext) -> None:
@@ -173,10 +185,6 @@ def _local_http_host(host: str) -> bool:
     return host in _LOCAL_HTTP_HOSTS or host.endswith(".local")
 
 
-def _int_in_range(value: object, low: int, high: int) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
-
-
 def check_uid(email_uid: str) -> str:
     if not is_a(email_uid, str) or _UID.match(email_uid) is None:
         raise ValidationError("email uid is invalid")
@@ -185,10 +193,15 @@ def check_uid(email_uid: str) -> str:
 
 
 def list_query(page: int, per_page: int) -> dict[str, int]:
-    if not _int_in_range(page, 1, 2**63 - 1):
+    # int.__index__ gives a plain int, so a subclass's __str__, __format__ or comparison
+    # methods never affect the range check or the URL.
+    plain_page = _plain_int(page)
+    if plain_page is None or not 1 <= plain_page <= 2**63 - 1:
         raise ValidationError("page must be at least 1")
-    if isinstance(per_page, bool) or not is_a(per_page, int):
+    plain_per_page = _plain_int(per_page)
+    if plain_per_page is None:
         raise ValidationError("per_page must be an integer")
+    page, per_page = plain_page, plain_per_page
     # The API returns 10 records for a smaller value and 50 for a larger one.
     return {"page": page, "per_page": max(MIN_PER_PAGE, min(MAX_PER_PAGE, per_page))}
 
@@ -340,8 +353,12 @@ def interpret(
     attempts: int,
     response: HttpResponse | None,
     error: TransportError | None,
-) -> dict[str, object] | Retry:
-    """Decide what one attempt means: a decoded body, a retry, or an exception."""
+) -> dict[str, object] | Retry | MailBlazeError:
+    """Decide what one attempt means: a decoded body, a retry, or an error to raise.
+
+    Errors are returned, not raised, so the caller can drop its reference to the response
+    before raising: no frame of the traceback then holds the server's payload.
+    """
     secret = settings.api_key
     is_get = method == "GET"
     can_retry = is_get and attempt < attempts
@@ -353,12 +370,12 @@ def interpret(
         if failure.http_status is None:
             if can_retry:
                 return RETRY
-            raise failure
+            return failure
         return _unreadable(failure, failure.http_status, method, can_retry, secret)
 
     status = response.status
     if isinstance(status, bool) or not is_a(status, int) or not 100 <= status <= 599:
-        raise TransportError(
+        return TransportError(
             "The Mail Blaze API request could not be completed (response)", reason="response"
         )
     if len(response.body) > MAX_RESPONSE_BYTES:
@@ -369,7 +386,7 @@ def interpret(
         )
         return _unreadable(failure, status, method, can_retry, secret)
     if 300 <= status < 400:
-        raise ApiError("The Mail Blaze API returned an unexpected redirect", http_status=status)
+        return ApiError("The Mail Blaze API returned an unexpected redirect", http_status=status)
     if can_retry and status in _RETRYABLE_GET_STATUSES:
         return RETRY
 
@@ -377,29 +394,31 @@ def interpret(
         decoded = decode_object(response.body)
     except ApiError:
         if method == "POST" and 200 <= status < 300:
-            raise unconfirmed(status) from None
+            return unconfirmed(status)
         # An empty or truncated body is treated like a transport failure, so a GET is retried.
         if can_retry and _retryable_get_status(status):
             return RETRY
-        raise map_error(status, {"error": _UNEXPECTED_RESPONSE}, secret) from None
+        return map_error(status, {"error": _UNEXPECTED_RESPONSE}, secret)
 
     if status >= 400 or decoded.get("status") == "error":
-        raise map_error(status, decoded, secret)
+        mapped = map_error(status, decoded, secret)
+        del decoded
+        return mapped
     return decoded
 
 
 def _unreadable(
     failure: TransportError, status: int, method: str, can_retry: bool, secret: Secret
-) -> Retry:
+) -> Retry | MailBlazeError:
     if method == "POST" and 200 <= status < 300:
-        raise unconfirmed(status)
+        return unconfirmed(status)
     if 300 <= status < 400:
-        raise ApiError("The Mail Blaze API returned an unexpected redirect", http_status=status)
+        return ApiError("The Mail Blaze API returned an unexpected redirect", http_status=status)
     if can_retry and _retryable_get_status(status):
         return RETRY
     if status >= 400:
-        raise map_error(status, {"error": _UNEXPECTED_RESPONSE}, secret)
-    raise failure
+        return map_error(status, {"error": _UNEXPECTED_RESPONSE}, secret)
+    return failure
 
 
 def _retryable_get_status(status: int) -> bool:

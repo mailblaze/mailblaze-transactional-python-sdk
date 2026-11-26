@@ -55,7 +55,8 @@ class Attachment:
         clean_name = _validation.filename(name)
         if not _validation.is_a(data, (bytes, bytearray, memoryview)):
             raise ValidationError("Attachment data must be bytes")
-        raw = bytes(data)
+        # memoryview reads the buffer, so a subclass's __bytes__ cannot change the content.
+        raw = memoryview(data).tobytes()
         _assert_raw_size(len(raw))
         encoded = base64.b64encode(raw).decode("ascii")
         if len(encoded) > MAX_ATTACHMENT_ENCODED_BYTES:

@@ -8,12 +8,18 @@ import ssl
 import time
 from collections.abc import Callable, Mapping
 from types import TracebackType
-from typing import Final
+from typing import Final, TypeVar
 
 from . import _core, _parse
 from ._email import Email
 from ._validation import is_a
-from .errors import ApiError, ConfigurationError, TransportError, UnconfirmedSendError
+from .errors import (
+    ApiError,
+    ConfigurationError,
+    MailBlazeError,
+    TransportError,
+    UnconfirmedSendError,
+)
 from .models import EmailPage, EmailRecord, SendResult, StoredAttachment
 from .transport import HttpResponse, StdlibTransport, Transport
 
@@ -21,6 +27,8 @@ __all__ = ["Client", "Emails"]
 
 DEFAULT_BASE_URL: Final = _core.DEFAULT_BASE_URL
 DEFAULT_TIMEOUT: Final = _core.DEFAULT_TIMEOUT
+
+_T = TypeVar("_T")
 
 logger = logging.getLogger("mailblaze_transactional")
 
@@ -151,6 +159,10 @@ class Client:
                     extra={"method": method, "path": path, "status": response.status},
                 )
             outcome = _core.interpret(settings, method, attempt, attempts, response, error)
+            # Drop the response first, so the traceback holds no frame with the server's payload.
+            del response, error
+            if isinstance(outcome, MailBlazeError):
+                raise outcome
             if isinstance(outcome, _core.Retry):
                 delay = _core.retry_delay_seconds(settings, attempt)
                 if delay > 0:
@@ -186,24 +198,41 @@ class Emails:
         try:
             return _parse.send_result(payload)
         except ApiError:
-            raise UnconfirmedSendError(
-                "The Mail Blaze API accepted the request, but the response could not be read. "
-                "The email may already have been accepted. Check the list before sending it "
-                "again."
-            ) from None
+            pass
+        # Raised outside the except block and after dropping the payload, so no frame of the
+        # traceback holds the server's response.
+        del payload
+        raise UnconfirmedSendError(
+            "The Mail Blaze API accepted the request, but the response could not be read. "
+            "The email may already have been accepted. Check the list before sending it again."
+        )
 
     def list(self, page: int = 1, per_page: int = 10) -> EmailPage:
         """List sent emails, newest first. ``per_page`` is clamped to 10-50."""
         query = _core.list_query(page, per_page)
-        return _parse.email_page(self._request("GET", "/transactional", None, query))
+        return _parsed(_parse.email_page, self._request("GET", "/transactional", None, query))
 
     def get(self, email_uid: str) -> EmailRecord:
         """Fetch one sent email, including its body and plain text."""
         uid = _core.check_uid(email_uid)
-        return _parse.email_record(self._request("GET", f"/transactional/{uid}", None, None))
+        return _parsed(
+            _parse.email_record, self._request("GET", f"/transactional/{uid}", None, None)
+        )
 
     def attachments(self, email_uid: str) -> builtins.list[StoredAttachment]:
         """Fetch the files stored with a sent email. Returns an empty list when there are none."""
         uid = _core.check_uid(email_uid)
-        payload = self._request("GET", f"/transactional/attachments/{uid}", None, None)
-        return _parse.stored_attachments(payload)
+        return _parsed(
+            _parse.stored_attachments,
+            self._request("GET", f"/transactional/attachments/{uid}", None, None),
+        )
+
+
+def _parsed(parse: Callable[[dict[str, object]], _T], payload: dict[str, object]) -> _T:
+    """Parse a response. On failure, raise without the frames that hold the payload."""
+    try:
+        return parse(payload)
+    except ApiError as caught:
+        error = caught
+    del payload
+    raise error.with_traceback(None)

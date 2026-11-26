@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from . import _validation
 from ._attachment import Attachment, payload
@@ -16,6 +17,9 @@ from .errors import ValidationError
 __all__ = ["Email", "MergeTagValue"]
 
 _HTML_BLANK = " \t\n\r\0\x0b"
+_RFC3339 = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}\Z"
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, repr=False)
@@ -212,7 +216,8 @@ class Email:
 def _body_text(value: str | bytes, label: str) -> str:
     if isinstance(value, bytes | bytearray):
         try:
-            return bytes(value).decode("utf-8")
+            # memoryview reads the buffer, so a subclass's __bytes__ cannot change the content.
+            return memoryview(value).tobytes().decode("utf-8")
         except UnicodeDecodeError:
             raise ValidationError(f"{label} must be valid UTF-8") from None
     if not is_a(value, str):
@@ -229,14 +234,51 @@ def _base64(value: str) -> str:
 def _format_send_at(when: datetime) -> str:
     if not is_a(when, datetime):
         raise ValidationError("send_at() takes a datetime")
-    offset = when.utcoffset()
+    # Unbound datetime methods and the field descriptors read the real value, so a subclass
+    # that overrides utcoffset(), isoformat(), __str__ or the fields cannot change what is sent.
+    offset = datetime.utcoffset(when)
+    if offset is not None:
+        offset = _plain_timedelta(offset)
     if offset is None:
         raise ValidationError(
             "send_at() needs a timezone-aware datetime, for example "
             "datetime(..., tzinfo=timezone.utc)"
         )
-    when = when.replace(microsecond=0)
+    plain = datetime(
+        _field(when, "year"),
+        _field(when, "month"),
+        _field(when, "day"),
+        _field(when, "hour"),
+        _field(when, "minute"),
+        _field(when, "second"),
+        tzinfo=timezone(offset),
+    )
     # RFC 3339 offsets have whole minutes. Historic zones with second offsets are sent in UTC.
     if offset % timedelta(minutes=1):
-        when = when.astimezone(UTC)
-    return when.isoformat(timespec="seconds")
+        plain = plain.astimezone(UTC)
+    text = datetime.isoformat(plain, timespec="seconds")
+    if _RFC3339.match(text) is None:  # pragma: no cover - defensive
+        raise ValidationError("send_at() could not be formatted as an RFC 3339 time")
+    return text
+
+
+def _plain_timedelta(value: timedelta) -> timedelta:
+    return timedelta(
+        days=_field(value, "days"),
+        seconds=_field(value, "seconds"),
+        microseconds=_field(value, "microseconds"),
+    )
+
+
+def _field(when: datetime | timedelta, name: str) -> int:
+    owner: type = (
+        timedelta
+        if isinstance(when, timedelta)
+        else date
+        if name in ("year", "month", "day")
+        else datetime
+    )
+    value: object = vars(owner)[name].__get__(when, owner)
+    if not isinstance(value, int):  # pragma: no cover - the C descriptors always return int
+        raise ValidationError("send_at() takes a datetime")
+    return int.__index__(value)

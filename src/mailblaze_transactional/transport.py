@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import http.client
 import select
+import selectors
 import socket
 import ssl
 import threading
@@ -208,16 +209,22 @@ def _dropped(conn: http.client.HTTPConnection) -> bool:
     """True when an idle connection can no longer be used.
 
     An idle keep-alive socket should have nothing to read. If it is readable, the server has
-    closed it (or sent stray bytes), so it must not carry the next request.
+    closed it (or sent stray bytes), so it must not carry the next request. poll() and the
+    selectors module work for any descriptor number, unlike select.select().
     """
     sock = conn.sock
     if sock is None:
         return True
     try:
-        readable, _, _ = select.select([sock], [], [], 0)
+        if hasattr(select, "poll"):
+            poller = select.poll()
+            poller.register(sock, select.POLLIN | select.POLLPRI)
+            return bool(poller.poll(0))
+        with selectors.DefaultSelector() as selector:
+            selector.register(sock, selectors.EVENT_READ)
+            return bool(selector.select(0))
     except (OSError, ValueError):
         return True
-    return bool(readable)
 
 
 def classify(error: BaseException) -> TransportErrorReason:

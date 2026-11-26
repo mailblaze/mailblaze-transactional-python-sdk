@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -483,3 +483,119 @@ def test_template_id_subclasses_send_their_checked_contents() -> None:
     )
     assert body["template_id"] == "tpl123"
     assert type(body["template_id"]) is str
+
+
+# --------------------------------------------------------- datetime, bytes and other subclasses
+
+
+class _LyingDelta(timedelta):
+    def __mod__(self, other: object) -> timedelta:
+        return timedelta(0)
+
+    def __str__(self) -> str:
+        return "+99:99"
+
+
+class _LyingZone(tzinfo):
+    def utcoffset(self, dt: datetime | None) -> timedelta:
+        return _LyingDelta(hours=5, minutes=30)
+
+    def dst(self, dt: datetime | None) -> timedelta:
+        return timedelta(0)
+
+    def tzname(self, dt: datetime | None) -> str:
+        return "X"
+
+
+class _LyingDatetime(datetime):
+    def isoformat(self, sep: str = "T", timespec: str = "auto") -> str:
+        return "2026-01-01T00:00:00+00:00\r\nX-Injected: 1"
+
+    def utcoffset(self) -> timedelta:
+        return timedelta(hours=-3)
+
+    def __str__(self) -> str:
+        return "lie"
+
+    def __format__(self, spec: str) -> str:
+        return "lie"
+
+    def replace(self, *args: object, **kwargs: object) -> _LyingDatetime:
+        return self
+
+    def astimezone(self, tz: tzinfo | None = None) -> _LyingDatetime:
+        return self
+
+    @property
+    def year(self) -> int:
+        return 1999
+
+    @property
+    def hour(self) -> int:
+        return 23
+
+
+def test_send_at_ignores_a_datetime_subclass_that_lies() -> None:
+    when = _LyingDatetime(2026, 11, 17, 14, 57, 9, 123456, tzinfo=timezone(timedelta(hours=8)))
+    sent = simple_email().send_at(when).to_request_body()["send_at"]
+    assert sent == "2026-11-17T14:57:09+08:00"
+    assert type(sent) is str
+
+
+def test_send_at_ignores_a_lying_offset_subclass() -> None:
+    when = datetime(2026, 11, 17, 14, 57, 9, tzinfo=_LyingZone())
+    assert simple_email().send_at(when).to_request_body()["send_at"] == "2026-11-17T14:57:09+05:30"
+
+
+def test_send_at_with_a_second_offset_subclass_is_sent_in_utc() -> None:
+    class Odd(tzinfo):
+        def utcoffset(self, dt: datetime | None) -> timedelta:
+            return _LyingDelta(minutes=10, seconds=30)
+
+        def dst(self, dt: datetime | None) -> timedelta:
+            return timedelta(0)
+
+        def tzname(self, dt: datetime | None) -> str:
+            return "Odd"
+
+    when = datetime(2026, 1, 1, 0, 10, 30, tzinfo=Odd())
+    assert simple_email().send_at(when).to_request_body()["send_at"] == "2026-01-01T00:00:00+00:00"
+
+
+def test_send_at_naive_subclasses_are_still_rejected() -> None:
+    class Naive(datetime):
+        def utcoffset(self) -> timedelta:
+            return timedelta(0)
+
+    with pytest.raises(ValidationError, match="timezone-aware"):
+        simple_email().send_at(Naive(2026, 1, 1))
+
+
+class _LyingBytes(bytes):
+    def __bytes__(self) -> bytes:
+        return b"<p>injected</p>"
+
+    def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        return "injected"
+
+
+class _LyingBytearray(bytearray):
+    def __bytes__(self) -> bytes:
+        return b"injected"
+
+    def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        return "injected"
+
+
+def test_bytes_subclass_bodies_send_their_real_contents() -> None:
+    body = (
+        simple_email().html(_LyingBytes(b"<p>real</p>")).text(_LyingBytes(b"real"))
+    ).to_request_body()
+    assert base64.b64decode(str(body["body"])) == b"<p>real</p>"
+    assert base64.b64decode(str(body["plain_text"])) == b"real"
+
+
+def test_bytes_subclass_attachments_send_their_real_contents() -> None:
+    for data in (_LyingBytes(b"real"), _LyingBytearray(b"real")):
+        attachment = Attachment.from_bytes("a.txt", data)
+        assert base64.b64decode(attachment.data) == b"real"

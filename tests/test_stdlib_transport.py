@@ -560,3 +560,54 @@ def test_the_authorization_header_comes_from_the_api_key(server: Server) -> None
     assert server.seen[0].headers["Authorization"] == API_KEY
     assert "Authorization" not in request.headers
     assert API_KEY not in repr(request)
+
+
+def test_dropped_connections_are_detected_on_high_descriptors() -> None:
+    import os
+    import select
+
+    resource = pytest.importorskip("resource")
+    from mailblaze_transactional.transport import _dropped  # pyright: ignore[reportPrivateUsage]
+
+    high = 1500
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard <= high:
+        pytest.skip("the descriptor limit is too low")
+    if soft != resource.RLIM_INFINITY and soft <= high:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (high + 10, hard))
+    left, right = socket.socketpair()
+    try:
+        os.dup2(left.fileno(), high)
+        sock = socket.socket(fileno=high)
+        with sock, left, right:
+            with pytest.raises(ValueError, match="filedescriptor out of range"):
+                select.select([sock], [], [], 0)
+            conn = http.client.HTTPConnection("127.0.0.1", 1)
+            conn.sock = sock
+            assert not _dropped(conn)
+            right.sendall(b"stray")
+            time.sleep(0.05)
+            assert _dropped(conn)
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def test_dropped_connections_without_poll(monkeypatch: pytest.MonkeyPatch) -> None:
+    import select
+
+    from mailblaze_transactional.transport import _dropped  # pyright: ignore[reportPrivateUsage]
+
+    monkeypatch.delattr(select, "poll")
+    left, right = socket.socketpair()
+    with left, right:
+        conn = http.client.HTTPConnection("127.0.0.1", 1)
+        conn.sock = left
+        assert not _dropped(conn)
+        right.close()
+        time.sleep(0.05)
+        assert _dropped(conn)
+    closed = http.client.HTTPConnection("127.0.0.1", 1)
+    sock = socket.socket()
+    sock.close()
+    closed.sock = sock
+    assert _dropped(closed)

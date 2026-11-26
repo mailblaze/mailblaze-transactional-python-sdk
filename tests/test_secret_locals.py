@@ -12,7 +12,7 @@ import json
 import socket
 import threading
 import traceback
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -171,4 +171,38 @@ def test_stdlib_failures_after_the_request_was_sent() -> None:
     finally:
         httpd.shutdown()
         httpd.server_close()
+    _assert_key_absent(caught.value)
+
+
+# ------------------------------------------------------- server payloads that echo the key
+
+
+@pytest.mark.parametrize(
+    ("method", "status", "payload"),
+    [
+        ("send", 401, {"status": "error", "error": f"Bad key {API_KEY}"}),
+        ("send", 422, {"status": "error", "error": "Invalid", "echo": API_KEY}),
+        ("list", 500, {"status": "error", "error": f"echo {API_KEY}"}),
+        ("list", 200, {"status": "error", "error": f"echo {API_KEY}"}),
+        ("send", 200, {"status": "success", "code": "000.000", "warning": API_KEY}),
+        ("list", 200, {"status": "success", "code": "000.000", "data": API_KEY}),
+        ("get", 200, {"status": "success", "code": "000.000", "data": [API_KEY]}),
+        ("attachments", 200, {"status": "success", "code": "000.000", "data": API_KEY}),
+    ],
+)
+def test_payloads_that_echo_the_key_are_not_kept_in_frames(
+    method: str, status: int, payload: dict[str, object]
+) -> None:
+    transport = FakeTransport().queue(
+        json_response(status, payload), json_response(status, payload)
+    )
+    client = _client(transport)
+    calls: dict[str, Callable[[], object]] = {
+        "send": lambda: client.emails.send(simple_email()),
+        "list": client.emails.list,
+        "get": lambda: client.emails.get("uid1"),
+        "attachments": lambda: client.emails.attachments("uid1"),
+    }
+    with pytest.raises(MailBlazeError) as caught:
+        calls[method]()
     _assert_key_absent(caught.value)
