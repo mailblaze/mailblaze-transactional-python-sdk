@@ -138,7 +138,7 @@ class Client:
             try:
                 response = self._transport.send(request)
             except Exception as exc:  # noqa: BLE001 - every transport failure is wrapped
-                error = _core.wrap_transport_error(exc, settings.api_key.reveal())
+                error = _core.wrap_transport_error(exc, settings.api_key)
                 logger.info(
                     "Mail Blaze transactional API transport failure (%s)",
                     error.reason,

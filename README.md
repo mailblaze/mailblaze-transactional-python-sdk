@@ -137,7 +137,7 @@ email = (
 ```
 
 - `Attachment.from_path()` reads a local file and uses its base name. `Attachment.from_bytes(name, data)` takes the filename and the bytes. An attachment can be up to 10 MiB of base64, about 7.5 MiB of file bytes. A larger file raises `ValidationError` (`150.005`) before the request, and `from_path()` checks the size before reading the file. The API detects each attachment's content type from its bytes. Attachments work with HTML and template emails.
-- `cc()`, `bcc()` and `attach()` add to the values already set. Several Cc or Bcc addresses are sent as one comma-separated string. If you rely on several Cc or Bcc recipients in one email, check delivery with a test send first.
+- `cc()`, `bcc()` and `attach()` add to the values already set. Several Cc or Bcc addresses are sent as one comma-separated string.
 - Bcc recipients receive the email, and their addresses are not shown to the other recipients.
 - `send_at()` takes a timezone-aware `datetime`. A naive `datetime` is rejected, so a time is never shifted by the server's timezone. It is sent as `2026-11-17T14:57:09+08:00`, with whole seconds and the UTC offset. The API holds the email until then. Omit `send_at()`, or pass a time in the past, to send immediately.
 
@@ -155,7 +155,7 @@ for file in client.emails.attachments(result.email_uid):
     data = file.content()  # bytes
 ```
 
-- `list()` returns an `EmailPage` with `records`, `count`, `total_pages`, `current_page`, `next_page` and `prev_page`. `per_page` is clamped to 10–50, the range the API returns. `page` must be at least 1. An empty list is a success with code `050.001`.
+- `list()` returns an `EmailPage` with `records`, `count`, `total_pages`, `current_page`, `next_page` and `prev_page`. `per_page` is clamped to 10–50, the range the API returns. `page` must be at least 1. A page with no emails is a success with empty `records`, so check `records` rather than `code`.
 - `get()` returns an `EmailRecord` that includes `body` and `plain_text`. When no `text()` was sent, the API generates the plain text from the HTML.
 - `attachments()` returns a list of `StoredAttachment` (`name` and the base64 `data`, with `content()` to decode it), or an empty list. A zero-byte file has empty `data`.
 - `EmailRecord.send_at` is the raw API value, such as `2026-11-16 2:36:59 PM`. `send_at_datetime()` parses it into an aware `datetime`, or returns `None` when it does not recognise the format. The API value has no UTC offset and is read as UTC unless you pass another `tzinfo`, for example `record.send_at_datetime(ZoneInfo("Africa/Johannesburg"))`.
@@ -201,7 +201,7 @@ A GET is tried once, then retried up to `get_retry_limit` times after a connecti
 ## Security
 
 - The API key is sent only in the `Authorization` header. It does not appear in `repr()` of the client, in exception messages or in log records, and the client cannot be pickled.
-- When the HTTP layer fails, the exception's `__cause__` is a stand-in that keeps the original class name and message with the API key removed. The original exception and its traceback are not attached.
+- When the HTTP layer fails, the exception's `__cause__` is a stand-in that keeps the original class name and message with the API key removed. The original exception and its traceback are not attached. The SDK does not keep the plain key in the local variables of the frames an exception passes through, so tools that capture traceback locals do not record it.
 - TLS certificates are always verified. Redirects are never followed, so the key cannot be sent to another host. A response body larger than 16 MiB is rejected.
 - The client logs to the `mailblaze_transactional` logger (with a `NullHandler` by default): the method, path, attempt, status and failure reason. It never logs the API key, headers or message content.
 
@@ -217,7 +217,7 @@ from mailblaze_transactional import Client, HttpRequest, HttpResponse, Transport
 
 class MyTransport:
     def send(self, request: HttpRequest) -> HttpResponse:
-        # request.method, request.url, request.headers, request.body, request.timeout
+        # request.method, request.url, request.all_headers(), request.body, request.timeout
         ...
 
     def close(self) -> None: ...
@@ -226,7 +226,7 @@ class MyTransport:
 client = Client(os.environ["MAILBLAZE_API_KEY"], transport=MyTransport())
 ```
 
-A custom transport must verify TLS certificates, must not follow redirects, should apply `request.timeout`, and must return the whole body. When it receives a status but cannot read the body, it should raise `TransportError(..., reason="response", http_status=status)`. Any other exception is wrapped in a `TransportError`. The same transport is useful in tests.
+A custom transport must send the headers from `request.all_headers()`, which adds the `Authorization` header (`request.headers` leaves it out and `request.api_key` holds the key with a redacted repr). It must verify TLS certificates, must not follow redirects, should apply `request.timeout`, and must return the whole body. When it receives a status but cannot read the body, it should raise `TransportError(..., reason="response", http_status=status)`. Any other exception is wrapped in a `TransportError`. The same transport is useful in tests.
 
 ## asyncio
 

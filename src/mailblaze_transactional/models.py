@@ -37,7 +37,7 @@ class EmailSummary:
 
 @dataclass(frozen=True, slots=True)
 class EmailPage:
-    """A page of sent emails. An empty page is a success with code ``050.001``."""
+    """A page of sent emails. An empty page is a success; check ``records``, not ``code``."""
 
     records: tuple[EmailSummary, ...]
     code: str

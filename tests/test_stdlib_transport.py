@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import shutil
 import socket
@@ -115,7 +116,7 @@ def test_send_over_http(server: Server) -> None:
     assert seen.headers["Authorization"] == API_KEY
     assert seen.headers["Content-Type"] == "application/json"
     assert seen.headers["Accept"] == "application/json"
-    assert seen.headers["User-Agent"].startswith("mailblaze-transactional-python/")
+    assert seen.headers["User-Agent"].startswith("mailblaze-transactional-python-sdk/")
     assert seen.headers.get("Accept-Encoding", "identity") == "identity"
     assert json.loads(seen.body) == simple_email().to_request_body()
 
@@ -441,3 +442,121 @@ def test_idle_connections_expire(server: Server, monkeypatch: pytest.MonkeyPatch
         client.emails.list()
         client.emails.list()
     assert len({s.peer for s in server.seen}) == 2
+
+
+def test_a_pooled_connection_closed_by_the_server_is_not_reused(server: Server) -> None:
+    # The server answers without "Connection: close" and then closes the socket anyway.
+    def then_close(h: BaseHTTPRequestHandler) -> None:
+        _json(200, {"status": "success", "code": "000.000", "data": {"records": []}})(h)
+        h.close_connection = True
+
+    server.routes.extend([then_close, _json(201, SEND_OK)])
+    with _client(server, get_retry_limit=0) as client:
+        client.emails.list()
+        time.sleep(0.2)  # let the FIN arrive
+        # A send is never retried, so this only succeeds on a fresh connection.
+        assert client.emails.send(simple_email()).email_uid == "uid-123"
+    assert len(server.seen) == 2
+    assert server.seen[0].peer != server.seen[1].peer
+
+
+def test_dropped_connections_are_detected() -> None:
+    from mailblaze_transactional.transport import _dropped  # pyright: ignore[reportPrivateUsage]
+
+    fresh = http.client.HTTPConnection("127.0.0.1", 1)
+    assert fresh.sock is None
+    assert _dropped(fresh)
+
+    left, right = socket.socketpair()
+    with left, right:
+        conn = http.client.HTTPConnection("127.0.0.1", 1)
+        conn.sock = left
+        assert not _dropped(conn)
+        right.sendall(b"stray")
+        time.sleep(0.05)
+        assert _dropped(conn)
+
+    closed = http.client.HTTPConnection("127.0.0.1", 1)
+    sock = socket.socket()
+    sock.close()
+    closed.sock = sock
+    assert _dropped(closed)  # select() rejects a closed socket
+
+
+def test_a_body_shorter_than_its_content_length_is_truncated(server: Server) -> None:
+    # The body is complete, valid JSON, but shorter than Content-Length.
+    def short(h: BaseHTTPRequestHandler) -> None:
+        body = json.dumps(SEND_OK).encode()
+        h.send_response(201)
+        h.send_header("Content-Type", "application/json")
+        h.send_header("Content-Length", str(len(body) + 5))
+        h.end_headers()
+        h.wfile.write(body)
+        h.close_connection = True
+
+    server.routes.append(short)
+    with _client(server) as client, pytest.raises(UnconfirmedSendError) as caught:
+        client.emails.send(simple_email())
+    assert caught.value.http_status == 201
+
+
+def test_a_short_body_on_get_is_retried(server: Server) -> None:
+    ok: dict[str, object] = {"status": "success", "code": "000.000", "data": {"records": []}}
+
+    def short(h: BaseHTTPRequestHandler) -> None:
+        body = json.dumps(ok).encode()
+        h.send_response(200)
+        h.send_header("Content-Length", str(len(body) + 1))
+        h.end_headers()
+        h.wfile.write(body)
+        h.close_connection = True
+
+    server.routes.extend([short, _json(200, ok)])
+    with _client(server) as client:
+        assert client.emails.list().records == ()
+    assert len(server.seen) == 2
+
+
+def test_a_matching_repeated_content_length_is_accepted(server: Server) -> None:
+    def repeated(h: BaseHTTPRequestHandler) -> None:
+        body = json.dumps(SEND_OK).encode()
+        h.send_response(201)
+        h.send_header("Content-Length", f"{len(body)}, {len(body)}")
+        h.end_headers()
+        h.wfile.write(body)
+        h.close_connection = True
+
+    server.routes.append(repeated)
+    with _client(server) as client:
+        assert client.emails.send(simple_email()).email_uid == "uid-123"
+
+
+def test_a_204_with_a_content_length_has_no_body(server: Server) -> None:
+    def no_content(h: BaseHTTPRequestHandler) -> None:
+        h.send_response(204)
+        h.send_header("Content-Length", "10")
+        h.end_headers()
+
+    server.routes.append(no_content)
+    transport = StdlibTransport()
+    try:
+        response = transport.send(HttpRequest("GET", server.url + "/x", {}, None, 5))
+    finally:
+        transport.close()
+    assert response.status == 204
+    assert response.body == b""
+
+
+def test_the_authorization_header_comes_from_the_api_key(server: Server) -> None:
+    from mailblaze_transactional._redact import Secret
+
+    server.routes.append(_json(200, {"ok": True}))
+    transport = StdlibTransport()
+    request = HttpRequest("GET", server.url + "/x", {"Accept": "*/*"}, api_key=Secret(API_KEY))
+    try:
+        transport.send(request)
+    finally:
+        transport.close()
+    assert server.seen[0].headers["Authorization"] == API_KEY
+    assert "Authorization" not in request.headers
+    assert API_KEY not in repr(request)

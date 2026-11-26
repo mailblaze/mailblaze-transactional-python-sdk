@@ -71,6 +71,7 @@ class Attachment:
         raw_path = os.fspath(path)
         if not _validation.is_a(raw_path, str):
             raise ValidationError("Attachment path must be a string")
+        raw_path = str.__str__(raw_path)
         if any(char in raw_path for char in "\r\n\0"):
             raise ValidationError("Attachment path must not contain line breaks")
         try:

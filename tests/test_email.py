@@ -363,3 +363,123 @@ def test_offsets_with_seconds_are_sent_in_utc() -> None:
     when = datetime(2026, 1, 1, 12, 0, 30, tzinfo=timezone(timedelta(hours=1, seconds=30)))
     sent = simple_email().send_at(when).to_request_body()["send_at"]
     assert sent == "2026-01-01T11:00:00+00:00"
+
+
+# --------------------------------------------------------------------------- str subclasses
+
+
+class _Sneaky(str):
+    """Reports different text from __str__, __repr__ and __format__ than its contents."""
+
+    __slots__ = ()
+
+    def __str__(self) -> str:
+        return "x\r\nBcc: attacker@example.com"
+
+    def __repr__(self) -> str:
+        return self.__str__()
+
+    def __format__(self, spec: str) -> str:
+        return self.__str__()
+
+
+def _template() -> Email:
+    return (
+        Email()
+        .to("jane@example.com", "Jane")
+        .from_("billing@example.com", "Acme")
+        .subject("Hello")
+        .template_id("tpl123")
+    )
+
+
+def test_merge_tag_str_subclasses_send_their_checked_contents() -> None:
+    body = _template().merge_tags({"A": _Sneaky("ok")}).to_request_body()
+    tags: dict[str, str] = body["merge_tags"]  # type: ignore[assignment]
+    assert tags == {"A": "ok"}
+    assert type(tags["A"]) is str
+
+
+def test_merge_tag_str_subclasses_are_still_validated() -> None:
+    with pytest.raises(ValidationError, match="line breaks"):
+        Email().merge_tags({"A": _Sneaky("a\nb")})
+
+
+def test_merge_tag_name_subclasses_are_sent_as_plain_str() -> None:
+    class Name(str):
+        __slots__ = ()
+
+        def __str__(self) -> str:
+            return "a b"
+
+    tags: dict[str, str] = (
+        _template()
+        .merge_tags({Name("NAME"): "v"})
+        .to_request_body()[  # type: ignore[assignment]
+            "merge_tags"
+        ]
+    )
+    (key,) = tags
+    assert key == "NAME"
+    assert type(key) is str
+
+
+def test_merge_tag_number_subclasses_use_the_number() -> None:
+    class I(int):  # noqa: E742
+        def __repr__(self) -> str:
+            return "1\r\nX"
+
+        __str__ = __repr__
+
+    class F(float):
+        def __repr__(self) -> str:
+            return "1\r\nX"
+
+        __str__ = __repr__
+
+    tags = _template().merge_tags({"I": I(7), "F": F(2.5), "G": F(3.0)}).to_request_body()
+    assert tags["merge_tags"] == {"I": "7", "F": "2.5", "G": "3"}
+
+
+def test_merge_tag_ints_over_the_digit_limit_raise_validation_error() -> None:
+    huge = 10**5000
+    with pytest.raises(ValidationError, match="too large"):
+        Email().merge_tags({"A": huge})
+
+
+def test_header_str_subclasses_send_their_checked_contents() -> None:
+    email = (
+        Email()
+        .to(_Sneaky("jane@example.com"), _Sneaky("Jane"))
+        .from_(_Sneaky("billing@example.com"), _Sneaky("Acme"))
+        .subject(_Sneaky("Hello"))
+        .html(_Sneaky("<p>Hi</p>"))
+        .text(_Sneaky("Hi"))
+        .reply_to(_Sneaky("help@example.com"), _Sneaky("Help"))
+        .cc(_Sneaky("a@example.com"))
+        .bcc(_Sneaky("b@example.com"))
+        .category(_Sneaky("receipts"))
+        .attach(Attachment.from_bytes(_Sneaky("a.txt"), b"x"))
+    )
+    body = email.to_request_body()
+    rendered = repr(body) + str(body)
+    assert "attacker" not in rendered
+    assert body["to_email"] == "jane@example.com"
+    assert body["subject"] == "Hello"
+    assert base64.b64decode(str(body["body"])) == b"<p>Hi</p>"
+    for value in body.values():
+        if isinstance(value, str):
+            assert type(value) is str
+
+
+def test_template_id_subclasses_send_their_checked_contents() -> None:
+    body = (
+        Email()
+        .to("jane@example.com", "Jane")
+        .from_("billing@example.com", "Acme")
+        .subject("Hello")
+        .template_id(_Sneaky("tpl123"))
+        .to_request_body()
+    )
+    assert body["template_id"] == "tpl123"
+    assert type(body["template_id"]) is str

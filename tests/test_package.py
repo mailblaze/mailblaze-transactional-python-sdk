@@ -5,6 +5,8 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
+import pytest
+
 import mailblaze_transactional as mb
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,13 +29,28 @@ def test_version_is_single_sourced() -> None:
 def test_user_agent_uses_the_package_version() -> None:
     from mailblaze_transactional import _core
 
-    assert f"mailblaze-transactional-python/{mb.__version__}" == _core.USER_AGENT
+    assert f"mailblaze-transactional-python-sdk/{mb.__version__}" == _core.USER_AGENT
 
 
 def test_changelog_has_an_entry_for_this_version() -> None:
     changelog = ROOT / "CHANGELOG.md"
     if changelog.exists():
         assert f"## [{mb.__version__}] - " in changelog.read_text(encoding="utf-8")
+
+
+def test_release_runs_the_checks_before_publishing() -> None:
+    workflows = ROOT / ".github" / "workflows"
+    if not workflows.exists():
+        pytest.skip("workflows are not part of the source distribution")
+    ci = (workflows / "ci.yml").read_text(encoding="utf-8")
+    release = (workflows / "release.yml").read_text(encoding="utf-8")
+    assert "\n  workflow_call:\n" in ci
+    for step in ("ruff check", "ruff format --check", "mypy --strict", "pyright", "pytest"):
+        assert step in ci
+    assert "uses: ./.github/workflows/ci.yml" in release
+    build = release[release.index("\n  build:\n") :]
+    assert "\n    needs: checks\n" in build.split("\n  publish:\n")[0]
+    assert "\n    needs: build\n" in release[release.index("\n  publish:\n") :]
 
 
 def test_public_api() -> None:

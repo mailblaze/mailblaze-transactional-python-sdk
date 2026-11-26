@@ -182,11 +182,13 @@ def test_send_request_shape(client: Client, transport: FakeTransport) -> None:
     request = transport.requests[0]
     assert request.method == "POST"
     assert request.url == "https://control.mailblaze.com/api/transactional"
-    assert request.headers["Authorization"] == API_KEY
-    assert request.headers["Content-Type"] == "application/json"
-    assert request.headers["Accept"] == "application/json"
-    assert request.headers["User-Agent"] == f"mailblaze-transactional-python/{mb.__version__}"
-    assert "Bearer" not in request.headers["Authorization"]
+    assert "Authorization" not in request.headers
+    headers = request.all_headers()
+    assert headers["Authorization"] == API_KEY
+    assert headers["Content-Type"] == "application/json"
+    assert headers["Accept"] == "application/json"
+    assert headers["User-Agent"] == f"mailblaze-transactional-python-sdk/{mb.__version__}"
+    assert "Bearer" not in headers["Authorization"]
     assert API_KEY not in request.url
     assert request.timeout == 10.0
     assert transport.json_body() == simple_email().to_request_body()
@@ -272,12 +274,13 @@ def test_list(client: Client, transport: FakeTransport) -> None:
     assert page.records[1] == mb.EmailSummary("u2", "b@example.com", "", "queued")
 
 
-def test_empty_list_is_a_success(client: Client, transport: FakeTransport) -> None:
+@pytest.mark.parametrize("code", ["050.001", "000.000"])
+def test_empty_list_is_a_success(client: Client, transport: FakeTransport, code: str) -> None:
     transport.queue(
-        json_response(200, {"status": "success", "code": "050.001", "data": {"records": []}})
+        json_response(200, {"status": "success", "code": code, "data": {"records": []}})
     )
     page = client.emails.list()
-    assert page.code == "050.001"
+    assert page.code == code
     assert page.records == ()
     assert transport.requests[0].url.endswith("?page=1&per_page=10")
 
@@ -894,7 +897,7 @@ def test_client_repr_and_pickle(client: Client) -> None:
     assert API_KEY not in repr(vars(client))
     with pytest.raises(TypeError, match="cannot be pickled"):
         pickle.dumps(client)
-    from mailblaze_transactional._core import Secret
+    from mailblaze_transactional._redact import Secret
 
     with pytest.raises(TypeError):
         pickle.dumps(Secret(API_KEY))
@@ -968,7 +971,8 @@ def test_payloads_that_cannot_be_json_are_validation_errors() -> None:
 def test_redaction_with_no_secret() -> None:
     from mailblaze_transactional import _redact
 
-    assert _redact.redact("text", "") == "text"
+    assert _redact.redact("text", None) == "text"
+    assert _redact.redact("text", _redact.Secret("")) == "text"
     assert _redact.truncate_utf8("abc", 10) == "abc"
 
 

@@ -18,6 +18,7 @@ from urllib.parse import urlencode, urlsplit
 
 from . import _redact
 from ._cause import RedactedError
+from ._redact import Secret
 from ._validation import is_a
 from ._version import __version__
 from .errors import (
@@ -40,7 +41,7 @@ DEFAULT_TIMEOUT: Final = 10.0
 MAX_TIMEOUT: Final = 120.0
 MIN_PER_PAGE: Final = 10
 MAX_PER_PAGE: Final = 50
-USER_AGENT: Final = f"mailblaze-transactional-python/{__version__}"
+USER_AGENT: Final = f"mailblaze-transactional-python-sdk/{__version__}"
 
 _RETRYABLE_GET_STATUSES: Final = frozenset((500, 502, 503, 504))
 _ERROR_MESSAGE_MAX_BYTES: Final = 500
@@ -54,24 +55,6 @@ _HOST_LABELS = re.compile(
 )
 _NUMERIC_LABEL = re.compile(r"(?:0x[0-9a-f]*|[0-9]+)\Z", re.ASCII | re.IGNORECASE)
 _LOCAL_HTTP_HOSTS: Final = frozenset(("localhost", "127.0.0.1", "::1", "host.docker.internal"))
-
-
-class Secret:
-    """Holds the API key. Its repr is redacted and it cannot be pickled."""
-
-    __slots__ = ("_value",)
-
-    def __init__(self, value: str) -> None:
-        self._value = value
-
-    def reveal(self) -> str:
-        return self._value
-
-    def __repr__(self) -> str:
-        return "Secret('[redacted]')"
-
-    def __reduce__(self) -> tuple[object, ...]:
-        raise TypeError("The Mail Blaze API key cannot be pickled")
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +82,10 @@ def make_settings(
     retry_delay_ms: int,
     allow_http: bool,
 ) -> Settings:
-    if not is_a(api_key, str) or api_key.strip() == "":
+    if not is_a(api_key, str):
+        raise ConfigurationError("API key must not be empty")
+    api_key = str.__str__(api_key)
+    if api_key.strip() == "":
         raise ConfigurationError("API key must not be empty")
     if _API_KEY.match(api_key) is None:
         raise ConfigurationError(
@@ -139,7 +125,7 @@ def check_ssl_context(context: ssl.SSLContext) -> None:
 def normalize_base_url(base_url: str, *, allow_http: bool) -> str:
     if not is_a(base_url, str):
         raise ConfigurationError("Base URL must be an https URL")
-    url = base_url.strip(" ").rstrip("/")
+    url = str.__str__(base_url).strip(" ").rstrip("/")
     if any(ord(char) < 0x21 or ord(char) > 0x7E for char in url):
         raise ConfigurationError("Base URL must be an https URL")
     try:
@@ -194,7 +180,8 @@ def _int_in_range(value: object, low: int, high: int) -> bool:
 def check_uid(email_uid: str) -> str:
     if not is_a(email_uid, str) or _UID.match(email_uid) is None:
         raise ValidationError("email uid is invalid")
-    return email_uid
+    # A str subclass could format differently from the text that was checked.
+    return str.__str__(email_uid)
 
 
 def list_query(page: int, per_page: int) -> dict[str, int]:
@@ -228,19 +215,25 @@ def build_request(
     headers = {
         "Accept": "application/json",
         "User-Agent": USER_AGENT,
-        "Authorization": settings.api_key.reveal(),
     }
     payload: bytes | None = None
     if body is not None:
         payload = encode_json(body)
         # Exactly application/json: the API only parses JSON on an exact match.
         headers["Content-Type"] = "application/json"
+    # The key travels as a Secret. The transport adds the Authorization header itself, with
+    # HttpRequest.all_headers(), so no SDK frame holds the plain key.
     return HttpRequest(
-        method=method, url=url, headers=headers, body=payload, timeout=settings.timeout
+        method=method,
+        url=url,
+        headers=headers,
+        body=payload,
+        timeout=settings.timeout,
+        api_key=settings.api_key,
     )
 
 
-def wrap_transport_error(error: Exception, secret: str) -> TransportError:
+def wrap_transport_error(error: Exception, secret: Secret) -> TransportError:
     """Turn anything a transport raised into a TransportError with the key removed."""
     if isinstance(error, TransportError):
         wrapped = TransportError(
@@ -278,7 +271,7 @@ def _reject_constant(name: str) -> object:
     raise ValueError(name)
 
 
-def map_error(status: int, payload: Mapping[str, object], secret: str) -> MailBlazeError:
+def map_error(status: int, payload: Mapping[str, object], secret: Secret) -> MailBlazeError:
     raw_code = payload.get("code")
     code = raw_code if isinstance(raw_code, str) and _is_code(raw_code) else None
     raw_error = payload.get("error")
@@ -349,7 +342,7 @@ def interpret(
     error: TransportError | None,
 ) -> dict[str, object] | Retry:
     """Decide what one attempt means: a decoded body, a retry, or an exception."""
-    secret = settings.api_key.reveal()
+    secret = settings.api_key
     is_get = method == "GET"
     can_retry = is_get and attempt < attempts
 
@@ -396,7 +389,7 @@ def interpret(
 
 
 def _unreadable(
-    failure: TransportError, status: int, method: str, can_retry: bool, secret: str
+    failure: TransportError, status: int, method: str, can_retry: bool, secret: Secret
 ) -> Retry:
     if method == "POST" and 200 <= status < 300:
         raise unconfirmed(status)

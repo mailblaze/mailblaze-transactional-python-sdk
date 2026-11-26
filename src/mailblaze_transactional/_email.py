@@ -217,8 +217,9 @@ def _body_text(value: str | bytes, label: str) -> str:
             raise ValidationError(f"{label} must be valid UTF-8") from None
     if not is_a(value, str):
         raise ValidationError(f"{label} takes str or bytes")
-    _validation.assert_utf8(value, label)
-    return value
+    text = str.__str__(value)
+    _validation.assert_utf8(text, label)
+    return text
 
 
 def _base64(value: str) -> str:

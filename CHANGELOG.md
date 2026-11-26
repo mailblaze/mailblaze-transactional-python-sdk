@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Typed exceptions mapped from Mail Blaze error codes, `TransportError` reasons, and `UnconfirmedSendError` for a send whose response could not be read.
 - Bounded retries for GET requests. Sends are never retried.
 - Built-in transport on the standard library with TLS verification, no redirects, connection reuse, a 10 second default timeout and a 16 MiB response limit, plus a `Transport` protocol for custom transports.
-- API key redaction in `repr()`, exceptions and logs.
+- API key redaction in `repr()`, exceptions, traceback locals and logs.
 - Frozen dataclass responses and `py.typed`.
 
 [Unreleased]: https://github.com/mailblaze/mailblaze-transactional-python-sdk/compare/0.1.0...HEAD

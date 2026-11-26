@@ -6,6 +6,7 @@ proxy), pass any object with ``send()`` and ``close()`` methods as ``Client(tran
 
 A custom transport must:
 
+- send the headers from ``request.all_headers()``, which adds ``Authorization``;
 - verify TLS certificates and never follow redirects, so the API key cannot reach another host;
 - apply ``request.timeout``;
 - return the status, headers and the whole body, or raise
@@ -18,6 +19,7 @@ Any other exception is wrapped in a ``TransportError``.
 from __future__ import annotations
 
 import http.client
+import select
 import socket
 import ssl
 import threading
@@ -28,6 +30,7 @@ from typing import Final, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
 from ._cause import RedactedError
+from ._redact import Secret
 from .errors import TransportError, TransportErrorReason
 
 __all__ = [
@@ -48,13 +51,25 @@ _MAX_IDLE: Final = 8
 
 @dataclass(frozen=True, slots=True)
 class HttpRequest:
-    """One HTTP request. ``headers`` include ``Authorization``, so the repr hides them."""
+    """One HTTP request.
+
+    ``headers`` does not include ``Authorization``. The API key is held in ``api_key``, whose repr
+    is redacted. Send the headers from :meth:`all_headers`, which adds it.
+    """
 
     method: str
     url: str
     headers: Mapping[str, str] = field(repr=False)
     body: bytes | None = field(default=None, repr=False)
     timeout: float = 10.0
+    api_key: Secret | None = field(default=None, repr=False)
+
+    def all_headers(self) -> dict[str, str]:
+        """The headers to send, including ``Authorization`` when an API key is set."""
+        headers = dict(self.headers)
+        if self.api_key is not None:
+            headers["Authorization"] = self.api_key.reveal()
+        return headers
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,8 +125,10 @@ class StdlibTransport:
 
         conn = self._checkout(key, request.timeout)
         status: int | None = None
+        response: http.client.HTTPResponse | None = None
+        cause: RedactedError | None = None
         try:
-            conn.request(request.method, target, body=request.body, headers=dict(request.headers))
+            conn.request(request.method, target, body=request.body, headers=request.all_headers())
             # Keep the socket: the connection drops its reference when the server closes it.
             sock = conn.sock
             _set_remaining(sock, deadline)
@@ -120,24 +137,28 @@ class StdlibTransport:
             headers = _headers(response)
             body = _read_body(sock, response, headers, deadline)
         except TransportError as error:
-            conn.close()
-            raise TransportError(str(error), reason=error.reason, http_status=status) from None
+            _discard(conn, response)
+            failure = TransportError(str(error), reason=error.reason, http_status=status)
         except Exception as error:  # noqa: BLE001 - every failure becomes a TransportError
-            conn.close()
+            _discard(conn, response)
             reason = classify(error) if status is None else "response"
             if status is not None and reason == "response" and isinstance(error, TimeoutError):
                 reason = "timeout"
-            raise TransportError(
+            failure = TransportError(
                 f"The Mail Blaze API request could not be completed ({reason})",
                 reason=reason,
                 http_status=status,
-            ) from RedactedError(f"{type(error).__name__}: {error}")
-
-        if response.will_close:
-            conn.close()
+            )
+            cause = RedactedError(f"{type(error).__name__}: {error}")
         else:
-            self._checkin(key, conn)
-        return HttpResponse(status=status, headers=headers, body=body)
+            if response.will_close:
+                conn.close()
+            else:
+                self._checkin(key, conn)
+            return HttpResponse(status=response.status, headers=headers, body=body)
+        # Raised outside the except blocks, so the original exception (whose traceback holds the
+        # request headers) is not attached as __context__.
+        raise failure from cause
 
     def close(self) -> None:
         with self._lock:
@@ -154,7 +175,7 @@ class StdlibTransport:
             pool = self._idle.get(key, [])
             while pool:
                 since, conn = pool.pop()
-                if now - since < _IDLE_SECONDS:
+                if now - since < _IDLE_SECONDS and not _dropped(conn):
                     conn.timeout = timeout
                     if conn.sock is not None:
                         conn.sock.settimeout(timeout)
@@ -174,6 +195,29 @@ class StdlibTransport:
                 conn.close()
                 return
             pool.append((time.monotonic(), conn))
+
+
+def _discard(conn: http.client.HTTPConnection, response: http.client.HTTPResponse | None) -> None:
+    # Close the response too: its file object keeps the socket open after conn.close().
+    if response is not None:
+        response.close()
+    conn.close()
+
+
+def _dropped(conn: http.client.HTTPConnection) -> bool:
+    """True when an idle connection can no longer be used.
+
+    An idle keep-alive socket should have nothing to read. If it is readable, the server has
+    closed it (or sent stray bytes), so it must not carry the next request.
+    """
+    sock = conn.sock
+    if sock is None:
+        return True
+    try:
+        readable, _, _ = select.select([sock], [], [], 0)
+    except (OSError, ValueError):
+        return True
+    return bool(readable)
 
 
 def classify(error: BaseException) -> TransportErrorReason:
@@ -221,14 +265,20 @@ def _read_body(
     headers: Mapping[str, str],
     deadline: float,
 ) -> bytes:
+    expected: int | None = None
     length = headers.get("content-length")
     if length is not None:
         values = {part.strip() for part in length.split(",")}
         for part in values:
             if not (part.isascii() and part.isdigit()) or int(part) > MAX_RESPONSE_BYTES:
                 raise _bad_response()
-        if len({int(part) for part in values}) != 1:
+        lengths = {int(part) for part in values}
+        if len(lengths) != 1:
             raise _bad_response()
+        chunked = "chunked" in headers.get("transfer-encoding", "").lower()
+        no_body = response.status in (204, 304) or 100 <= response.status < 200
+        if not chunked and not no_body:
+            expected = lengths.pop()
     chunks: list[bytes] = []
     total = 0
     while True:
@@ -241,4 +291,7 @@ def _read_body(
         if total > MAX_RESPONSE_BYTES:
             raise _bad_response()
         chunks.append(chunk)
+    # A connection closed before Content-Length bytes arrived is a truncated response.
+    if expected is not None and total != expected:
+        raise _bad_response()
     return b"".join(chunks)

@@ -93,6 +93,8 @@ def assert_no_control_characters(value: str, label: str) -> None:
 def header_value(value: str, label: str) -> str:
     """Validate a single-line value such as a subject or a display name and trim spaces."""
     _require_str(value, label)
+    # Work on the plain contents, so a str subclass cannot change what is checked or sent.
+    value = str.__str__(value)
     assert_no_control_characters(value, label)
     if any(char in _SPOOFING for char in value):
         raise ValidationError(
@@ -120,6 +122,7 @@ def email_address(value: str, label: str) -> str:
 def filename(value: str) -> str:
     """Validate an attachment filename and trim spaces."""
     _require_str(value, "Attachment filename")
+    value = str.__str__(value)
     assert_utf8(value, "Attachment filename")
     if "/" in value or "\\" in value:
         raise ValidationError("Attachment filename must not include a path")
@@ -144,7 +147,8 @@ def filename(value: str) -> str:
 def merge_tag_name(name: object) -> str:
     if not isinstance(name, str) or _MERGE_TAG_NAME.match(name) is None:
         raise ValidationError("Merge tag names must match [A-Z0-9_]")
-    return name
+    # str.__str__ gives the actual contents, even for a subclass that overrides __str__.
+    return str.__str__(name)
 
 
 def merge_tag_value(value: object) -> str:
@@ -152,23 +156,30 @@ def merge_tag_value(value: object) -> str:
 
     A template can place a merge tag in a single-line field such as the subject, so string values
     follow the same line break and control character rules as other header fields. Values are not
-    trimmed.
+    trimmed. Subclasses are converted with the base type's method, so an overridden ``__str__``
+    or ``__repr__`` cannot change the text after it was checked.
     """
     if isinstance(value, bool):
         return "1" if value else "0"
     if value is None:
         return ""
     if isinstance(value, int):
-        return str(value)
+        try:
+            return int.__repr__(value)
+        except ValueError:
+            # Python limits int-to-str conversion to a few thousand digits.
+            raise ValidationError("Merge tag value is too large") from None
     if isinstance(value, float):
-        if not math.isfinite(value):
+        number = float.__float__(value)
+        if not math.isfinite(number):
             raise ValidationError("Merge tag values must be finite numbers")
-        if value.is_integer() and abs(value) < 1e15:
-            return str(int(value))
-        return repr(value)
+        if number.is_integer() and abs(number) < 1e15:
+            return int.__repr__(int(number))
+        return float.__repr__(number)
     if isinstance(value, str):
-        assert_no_control_characters(value, "Merge tag value")
-        return str(value)
+        text = str.__str__(value)
+        assert_no_control_characters(text, "Merge tag value")
+        return text
     raise ValidationError("Merge tag values must be str, int, float, bool, or None")
 
 
