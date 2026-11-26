@@ -707,3 +707,65 @@ def test_send_at_out_of_range_in_utc_is_a_validation_error(when: datetime) -> No
 )
 def test_send_at_edges_that_fit(when: datetime, sent: str) -> None:
     assert simple_email().send_at(when).to_request_body()["send_at"] == sent
+
+
+# ------------------------------------------------- objects that fake their type via __class__
+
+
+def _fake(kind: type) -> Any:
+    class Fake:
+        @property  # type: ignore[misc]
+        def __class__(self) -> type:  # pyright: ignore[reportIncompatibleMethodOverride]
+            return kind
+
+        def tobytes(self) -> bytes:
+            return b"injected"
+
+        def __str__(self) -> str:
+            return "injected"
+
+    fake = Fake()
+    assert isinstance(fake, kind)  # isinstance() is fooled
+    return fake
+
+
+@pytest.mark.parametrize("kind", [bytes, bytearray, memoryview])
+def test_attachment_data_that_fakes_its_type_is_rejected(kind: type) -> None:
+    with pytest.raises(ValidationError, match="must be bytes"):
+        Attachment.from_bytes("a.txt", _fake(kind))
+
+
+def test_plain_bytes_rejects_a_fake_memoryview() -> None:
+    from mailblaze_transactional._validation import plain_bytes
+
+    with pytest.raises(ValidationError):
+        plain_bytes(_fake(memoryview))
+    assert plain_bytes(memoryview(b"real")) == b"real"
+
+
+@pytest.mark.parametrize("kind", [bytes, bytearray, str])
+def test_bodies_that_fake_their_type_are_rejected(kind: type) -> None:
+    with pytest.raises(ValidationError, match="takes str or bytes"):
+        simple_email().html(_fake(kind))
+
+
+@pytest.mark.parametrize("kind", [str, int, float, bool])
+def test_merge_tag_values_that_fake_their_type_are_rejected(kind: type) -> None:
+    with pytest.raises(ValidationError, match="Merge tag values must be"):
+        _template().merge_tags({"A": _fake(kind)})
+
+
+def test_merge_tag_names_that_fake_their_type_are_rejected() -> None:
+    with pytest.raises(ValidationError, match="Merge tag names"):
+        _template().merge_tags({_fake(str): "v"})
+
+
+@pytest.mark.parametrize("method", ["subject", "category", "template_id"])
+def test_header_values_that_fake_their_type_are_rejected(method: str) -> None:
+    with pytest.raises(ValidationError, match="must be a string"):
+        getattr(Email(), method)(_fake(str))
+
+
+def test_send_at_that_fakes_its_type_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="takes a datetime"):
+        simple_email().send_at(_fake(datetime))

@@ -19,7 +19,7 @@ from urllib.parse import urlencode, urlsplit
 from . import _redact
 from ._cause import RedactedError
 from ._redact import Secret
-from ._validation import is_a
+from ._validation import has_type, is_a
 from ._version import __version__
 from .errors import (
     ApiError,
@@ -111,14 +111,14 @@ def make_settings(
 
 def _plain_int(value: object) -> int | None:
     """The value as a plain int, or None. Subclass methods are not used, and bool is rejected."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if is_a(value, bool) or not has_type(value, int):
         return None
     return int.__index__(value)
 
 
 def _plain_number(value: object) -> float | None:
     """The value as a plain float, or None. Subclass methods are not used, and bool is rejected."""
-    if isinstance(value, float):
+    if has_type(value, float):
         return float.__float__(value)
     number = _plain_int(value)
     return None if number is None else float(number)
@@ -374,7 +374,7 @@ def interpret(
         return _unreadable(failure, failure.http_status, method, can_retry, secret)
 
     status = response.status
-    if isinstance(status, bool) or not is_a(status, int) or not 100 <= status <= 599:
+    if is_a(status, bool) or not is_a(status, int) or not 100 <= status <= 599:
         return TransportError(
             "The Mail Blaze API request could not be completed (response)", reason="response"
         )

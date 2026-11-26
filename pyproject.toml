@@ -31,6 +31,8 @@ dependencies = []
 
 [project.urls]
 Homepage = "https://www.mailblaze.com"
+Documentation = "https://github.com/mailblaze/mailblaze-transactional-python-sdk#readme"
+Issues = "https://github.com/mailblaze/mailblaze-transactional-python-sdk/issues"
 Changelog = "https://github.com/mailblaze/mailblaze-transactional-python-sdk/blob/master/CHANGELOG.md"
 Source = "https://github.com/mailblaze/mailblaze-transactional-python-sdk"
 

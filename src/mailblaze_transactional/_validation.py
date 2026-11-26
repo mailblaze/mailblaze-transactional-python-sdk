@@ -9,6 +9,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Mapping
+from typing import TypeGuard, TypeVar
 
 from .errors import ValidationError
 
@@ -151,15 +152,17 @@ def plain_bytes(value: bytes | bytearray | memoryview) -> bytes:
     ``__buffer__``, so both can be overridden. The base types' own ``__getitem__`` reads the
     stored contents. ``memoryview`` cannot be subclassed.
     """
-    if isinstance(value, bytes):
+    if has_type(value, bytes):
         return bytes.__getitem__(value, slice(None))
-    if isinstance(value, bytearray):
+    if has_type(value, bytearray):
         return bytes(bytearray.__getitem__(value, slice(None)))
-    return value.tobytes()
+    if has_type(value, memoryview):
+        return memoryview.tobytes(value)
+    raise ValidationError("Expected bytes, bytearray or memoryview")
 
 
 def merge_tag_name(name: object) -> str:
-    if not isinstance(name, str) or _MERGE_TAG_NAME.match(name) is None:
+    if not has_type(name, str) or _MERGE_TAG_NAME.match(name) is None:
         raise ValidationError("Merge tag names must match [A-Z0-9_]")
     # str.__str__ gives the actual contents, even for a subclass that overrides __str__.
     return str.__str__(name)
@@ -173,24 +176,24 @@ def merge_tag_value(value: object) -> str:
     trimmed. Subclasses are converted with the base type's method, so an overridden ``__str__``
     or ``__repr__`` cannot change the text after it was checked.
     """
-    if isinstance(value, bool):
+    if has_type(value, bool):
         return "1" if value else "0"
     if value is None:
         return ""
-    if isinstance(value, int):
+    if has_type(value, int):
         try:
             return int.__repr__(value)
         except ValueError:
             # Python limits int-to-str conversion to a few thousand digits.
             raise ValidationError("Merge tag value is too large") from None
-    if isinstance(value, float):
+    if has_type(value, float):
         number = float.__float__(value)
         if not math.isfinite(number):
             raise ValidationError("Merge tag values must be finite numbers")
         if number.is_integer() and abs(number) < 1e15:
             return int.__repr__(int(number))
         return float.__repr__(number)
-    if isinstance(value, str):
+    if has_type(value, str):
         text = str.__str__(value)
         assert_no_control_characters(text, "Merge tag value")
         return text
@@ -203,11 +206,23 @@ def merge_tags(tags: Mapping[str, MergeTagValue]) -> dict[str, str]:
     return {merge_tag_name(name): merge_tag_value(value) for name, value in tags.items()}
 
 
+_T = TypeVar("_T")
+
+
+def has_type(value: object, kind: type[_T]) -> TypeGuard[_T]:
+    """:func:`is_a` for one concrete type, narrowing the value's static type."""
+    return issubclass(type(value), kind)
+
+
 def is_a(value: object, kind: type | tuple[type, ...]) -> bool:
-    """``isinstance()`` for checking arguments at run time, whatever their static type says."""
-    return isinstance(value, kind)
+    """Check an argument's type at run time, whatever its static type says.
+
+    This uses the real type rather than ``isinstance()``, which an object can satisfy by faking
+    ``__class__``.
+    """
+    return issubclass(type(value), kind)
 
 
 def _require_str(value: object, label: str) -> None:
-    if not isinstance(value, str):
+    if not is_a(value, str):
         raise ValidationError(f"{label} must be a string")

@@ -6,6 +6,8 @@
 - Fully typed (`py.typed`).
 - Invalid input is rejected before any request is made.
 
+[PyPI](https://pypi.org/project/mailblaze-transactional/) · [Source](https://github.com/mailblaze/mailblaze-transactional-python-sdk) · [Changelog](https://github.com/mailblaze/mailblaze-transactional-python-sdk/blob/master/CHANGELOG.md)
+
 ## Install
 
 ```bash
@@ -51,7 +53,7 @@ for_john = base.to("john@example.com", "John Doe").html("<p>Hi John</p>")
 Always use the returned value. A call whose result is discarded has no effect:
 
 ```python
-email = email.cc("ops@example.com")  # not just email.cc(...)
+for_jane = for_jane.cc("ops@example.com")  # not just for_jane.cc(...)
 ```
 
 ### Input checks
@@ -67,7 +69,9 @@ The builder raises `ValidationError` as soon as a method is called with invalid 
 ## Client options
 
 ```python
-import ssl
+import os
+
+from mailblaze_transactional import Client
 
 client = Client(
     os.environ["MAILBLAZE_API_KEY"],
@@ -205,14 +209,16 @@ A GET is tried once, then retried up to `get_retry_limit` times after a connecti
 - TLS certificates are always verified. Redirects are never followed, so the key cannot be sent to another host. A response body larger than 16 MiB is rejected.
 - The client logs to the `mailblaze_transactional` logger (with a `NullHandler` by default): the method, path, attempt, status and failure reason. It never logs the API key, headers or message content.
 
-To report a vulnerability, see [SECURITY.md](SECURITY.md).
+To report a vulnerability, see [SECURITY.md](https://github.com/mailblaze/mailblaze-transactional-python-sdk/blob/master/SECURITY.md).
 
 ## Custom transports
 
 The built-in transport uses only the standard library and does not read proxy environment variables. To route requests through your own HTTP stack, pass an object with `send(request) -> HttpResponse` and `close()` methods:
 
 ```python
-from mailblaze_transactional import Client, HttpRequest, HttpResponse, TransportError
+import os
+
+from mailblaze_transactional import Client, HttpRequest, HttpResponse
 
 
 class MyTransport:
@@ -248,8 +254,8 @@ Batch send, webhooks, idempotency keys and Django, Flask or FastAPI email backen
 
 ## Versioning
 
-This package follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor release may include breaking changes, listed in [CHANGELOG.md](CHANGELOG.md). Each Python version is supported until its end of life. Supported package versions are listed in [SECURITY.md](SECURITY.md).
+This package follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor release may include breaking changes, listed in [CHANGELOG.md](https://github.com/mailblaze/mailblaze-transactional-python-sdk/blob/master/CHANGELOG.md). Support for a Python version may be dropped after it reaches end of life. Supported package versions are listed in [SECURITY.md](https://github.com/mailblaze/mailblaze-transactional-python-sdk/blob/master/SECURITY.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/mailblaze/mailblaze-transactional-python-sdk/blob/master/LICENSE).

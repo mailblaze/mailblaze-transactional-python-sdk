@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 from . import _validation
 from ._attachment import Attachment, payload
-from ._validation import MergeTagValue, is_a
+from ._validation import MergeTagValue, has_type, is_a
 from .errors import ValidationError
 
 __all__ = ["Email", "MergeTagValue"]
@@ -78,7 +78,7 @@ class Email:
         return dataclasses.replace(self, _subject=_validation.header_value(subject, "Subject"))
 
     def html(self, html: str | bytes) -> Email:
-        """Set the HTML body. ``bytes`` must be UTF-8. The SDK base64-encodes it."""
+        """Set the HTML body. ``bytes`` must be UTF-8. The client base64-encodes it."""
         value = _body_text(html, "html()")
         if value.strip(_HTML_BLANK) == "":
             raise ValidationError("html() must not be empty")
@@ -214,12 +214,12 @@ class Email:
 
 
 def _body_text(value: str | bytes, label: str) -> str:
-    if isinstance(value, bytes | bytearray):
+    if has_type(value, bytes) or has_type(value, bytearray):
         try:
             return _validation.plain_bytes(value).decode("utf-8")
         except UnicodeDecodeError:
             raise ValidationError(f"{label} must be valid UTF-8") from None
-    if not is_a(value, str):
+    if not has_type(value, str):
         raise ValidationError(f"{label} takes str or bytes")
     text = str.__str__(value)
     _validation.assert_utf8(text, label)

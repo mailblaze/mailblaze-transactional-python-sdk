@@ -1079,3 +1079,26 @@ def test_settings_use_the_real_value_of_number_subclasses(transport: FakeTranspo
     with pytest.raises(ConfigurationError, match="get_retry_limit"):
         Client(API_KEY, get_retry_limit=_LyingInt(50), transport=transport)
     assert Client(API_KEY, timeout=_LyingInt(3), transport=transport) is not None
+
+
+def _fake_int() -> Any:
+    class Fake:
+        @property  # type: ignore[misc]
+        def __class__(self) -> type:  # pyright: ignore[reportIncompatibleMethodOverride]
+            return int
+
+    return Fake()
+
+
+def test_list_arguments_that_fake_their_type_are_rejected(client: Client) -> None:
+    with pytest.raises(ValidationError, match="page must be at least 1"):
+        client.emails.list(page=_fake_int())
+    with pytest.raises(ValidationError, match="per_page must be an integer"):
+        client.emails.list(per_page=_fake_int())
+
+
+def test_settings_that_fake_their_type_are_rejected(transport: FakeTransport) -> None:
+    with pytest.raises(ConfigurationError, match="timeout"):
+        Client(API_KEY, timeout=_fake_int(), transport=transport)
+    with pytest.raises(ConfigurationError, match="get_retry_limit"):
+        Client(API_KEY, get_retry_limit=_fake_int(), transport=transport)

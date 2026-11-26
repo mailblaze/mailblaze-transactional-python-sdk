@@ -11,7 +11,7 @@ class Secret:
     """Holds the API key. Its repr is redacted and it cannot be pickled.
 
     The key is only revealed by :func:`redact` and when a transport builds the final request
-    headers, so the plain key is never held in a frame that raises an exception.
+    headers, so the plain key is not left in the frames of an exception the client raises.
     """
 
     __slots__ = ("_value",)
